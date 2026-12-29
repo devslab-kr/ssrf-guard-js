@@ -83,20 +83,22 @@ function collectUrlLikeStrings(value: unknown, scanEmbedded: boolean): string[] 
 const SCHEME_URL = /^[a-z][a-z0-9+.-]*:\/\//i;
 // Protocol-relative `//authority` — only when the authority looks like a host
 // (contains a dot or port, or is localhost), so `// plain comments` stay ignored.
-const PROTOCOL_RELATIVE = /^\/\/(?:\[[^\]]+\]|[^\s/?#]*(?:\.|:)[^\s/?#]*|localhost)(?:[/?#]|$)/i;
+const PROTOCOL_RELATIVE = /^\/\/(?:\[[^\]]+\]|[^\s/?#.:]*[.:][^\s/?#]*|localhost)(?:[/?#]|$)/i;
 
 // Embedded (`scanEmbedded`) counterparts. A `scheme://` URL can start
 // anywhere in the string — even glued to preceding text, which fails
 // closed as an unknown scheme rather than slipping past. The candidate
 // runs to the first whitespace/quote/angle-bracket; prose punctuation
 // stuck to the tail (`.com/docs.`, `(...)`) is trimmed afterwards.
-const EMBEDDED_SCHEME_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]+/gi;
+const SCHEME_CHAR = /[a-z0-9+.-]/i;
+const SCHEME_START = /[a-z]/i;
+const URL_END = /[\s"'`<>]/;
 // Embedded protocol-relative `//authority` — only at the start of the
 // string or after whitespace/quote/bracket, so the `//` inside
 // `scheme://` or a URL path never matches, and with the same
 // host-looking authority requirement as the whole-string variant.
 const EMBEDDED_PROTOCOL_RELATIVE =
-  /(?<=^|[\s"'`<([{])\/\/(?:\[[^\s\]]+\]|[^\s/?#"'`<>]*(?:\.|:)[^\s/?#"'`<>]*|localhost)(?:[/?#][^\s"'`<>]*)?/gi;
+  /(?<=^|[\s"'`<([{])\/\/(?:\[[^\s\]]+\]|[^\s/?#"'`<>.:]*[.:][^\s/?#"'`<>]*|localhost)(?:[/?#][^\s"'`<>]*)?/gi;
 
 function walk(value: unknown, out: string[], scanEmbedded: boolean): void {
   if (typeof value === 'string') {
@@ -122,8 +124,20 @@ function walk(value: unknown, out: string[], scanEmbedded: boolean): void {
 }
 
 function collectEmbedded(value: string, out: string[]): void {
-  for (const match of value.matchAll(EMBEDDED_SCHEME_URL)) {
-    out.push(trimEmbeddedTail(match[0]));
+  // Visit each delimiter once. Adjacent scheme runs cannot overlap because
+  // ':' and '/' are never scheme characters.
+  let cursor = 0;
+  while (cursor < value.length) {
+    const colon = value.indexOf('://', cursor);
+    if (colon === -1) break;
+    let start = colon;
+    while (start > cursor && SCHEME_CHAR.test(value.charAt(start - 1))) start--;
+    while (start < colon && !SCHEME_START.test(value.charAt(start))) start++;
+    cursor = colon + 3;
+    if (start === colon || cursor === value.length || URL_END.test(value.charAt(cursor))) continue;
+
+    while (cursor < value.length && !URL_END.test(value.charAt(cursor))) cursor++;
+    out.push(trimEmbeddedTail(value.slice(start, cursor)));
   }
   for (const match of value.matchAll(EMBEDDED_PROTOCOL_RELATIVE)) {
     out.push(`https:${trimEmbeddedTail(match[0])}`);
@@ -138,25 +152,33 @@ const CLOSING_BRACKETS: Record<string, string> = { ')': '(', ']': '[', '}': '{' 
 // policy decisions are unaffected either way — only the path can lose
 // characters here.
 function trimEmbeddedTail(candidate: string): string {
-  let out = candidate;
-  for (;;) {
-    const last = out[out.length - 1];
-    if (!last) return out;
+  // Count each bracket kind at most once, even when prose ends with a run
+  // of unmatched closers. Only closing brackets and punctuation are removed.
+  const excess: Record<string, number> = {};
+  let end = candidate.length;
+  while (end > 0) {
+    const last = candidate.charAt(end - 1);
     if ('.,;:!?\'"`'.includes(last)) {
-      out = out.slice(0, -1);
+      end--;
       continue;
     }
     const opener = CLOSING_BRACKETS[last];
-    if (opener && countChar(out, opener) < countChar(out, last)) {
-      out = out.slice(0, -1);
-      continue;
-    }
-    return out;
+    if (!opener) break;
+    const remaining = excess[last] ?? bracketExcess(candidate, opener, last);
+    if (remaining <= 0) break;
+    excess[last] = remaining - 1;
+    end--;
   }
+  return candidate.slice(0, end);
 }
 
-function countChar(value: string, char: string): number {
-  return value.split(char).length - 1;
+function bracketExcess(value: string, opener: string, closer: string): number {
+  let excess = 0;
+  for (const char of value) {
+    if (char === closer) excess++;
+    if (char === opener) excess--;
+  }
+  return excess;
 }
 
 function formatErrorPayload(error: SsrfGuardError, url: string): GuardErrorPayload {

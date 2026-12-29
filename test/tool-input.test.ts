@@ -164,6 +164,27 @@ describe('scanEmbedded', () => {
     expect(guardToolInput({ code: "await fetch('https://api.example.com/v1')" }, policy, opts)).toBeNull();
   });
 
+  it('finds schemes after prose and preserves the original scheme boundary', () => {
+    const note = 'see 2.1+https://api.example.com/a and https://other.example/doc';
+    expect(guardToolInput({ note }, policy, opts)).toContain('"url":"https://other.example/doc"');
+    expect(guardToolInput({ note: 'see taghttps://api.example.com/a' }, policy, opts))
+      .toContain('"url":"taghttps://api.example.com/a"');
+  });
+
+  it('recognizes a host with dots and a port without treating path dots as hosts', () => {
+    expect(guardToolInput('//internal/docs.v1', policy)).toBeNull();
+    expect(guardToolInput({ note: 'open //internal/docs.v1' }, policy, opts)).toBeNull();
+    const url = '//other.example:8443/docs';
+    expect(guardToolInput(url, policy)).toContain('"url":"https://other.example:8443/docs"');
+    expect(guardToolInput({ note: 'open ' + url }, policy, opts)).toContain('"url":"https://other.example:8443/docs"');
+  });
+
+  it('trims mixed closing punctuation and keeps balanced brackets in the path', () => {
+    const url = 'https://other.example/a_(b)[c]';
+    expect(guardToolInput({ note: 'see (' + url + ')]}...), then stop' }, policy, opts))
+      .toContain('"url":"' + url + '"');
+  });
+
   it('keeps balanced parentheses in the extracted path', () => {
     const error = guardToolInput({ note: 'see https://evil.example/wiki/Foo_(bar) ok' }, policy, opts);
     expect(error).toContain('"url":"https://evil.example/wiki/Foo_(bar)"');

@@ -18,7 +18,7 @@
 - **런타임:** Node 22+·Bun·Deno를 배포된 패키지를 실제 설치해 확인, Workers는
   DNS를 뺀 절반
 - **엔트리 포인트:** 루트(`.`)·`./vite`·`./hono`
-- **선택 peer:** `undici ^6.28.0 || >=7.29.0` (`safeFetch`의 DNS 피닝 활성화)
+- **선택 peer:** `undici ^6.29.1 || ^7.30.1 || >=8.12.2` (`safeFetch`의 DNS 피닝 활성화)
 - **프로덕션 소비자:** AskLinq (`devslab-kr/asklinq`) — URL 인제스트,
   브랜드 컬러 탐지, LLM 툴 입력 가드, API 브리지 실행기
 - **문서 사이트:** <https://devslab-kr.github.io/ssrf-guard-js/> — 영어,

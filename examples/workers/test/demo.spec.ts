@@ -3,9 +3,6 @@ import { app, type Env } from '../src/index.js';
 
 // Exercise the guard's real missing-DNS path without consulting the host OS.
 vi.mock('node:dns/promises', () => ({ lookup: undefined }));
-vi.mock('undici', () => {
-  throw new Error('No Node HTTP connector in this Worker fixture');
-});
 
 /**
  * Drives the Worker through Hono's own request helper, with fetch injected,
