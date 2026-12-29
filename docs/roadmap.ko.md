@@ -12,9 +12,8 @@
 
 ## 현재 상태
 
-- **배포:** `@devslab/ssrf-guard-js` **0.7.3** (npm, 2026-11-09)
-- **출시 후보:** 0.7.4에서 두 DNS 검사의 IPv6 분류 강화 ([JS-020](decisions.ko.md#js-020--로컬-변환용-대역-전체를-차단한다))
-- **테스트:** 16개 파일 289개
+- **배포:** `@devslab/ssrf-guard-js` **0.7.5** (npm, 2026-12-29)
+- **테스트:** 16개 파일 292개
 - **런타임:** Node 22+·Bun·Deno를 배포된 패키지를 실제 설치해 확인, Workers는
   DNS를 뺀 절반
 - **엔트리 포인트:** 루트(`.`)·`./vite`·`./hono`
@@ -42,6 +41,8 @@
 | 0.7.1 | 2026-08-09 | ✅ **보안:** `::`와 `fec0::/10`을 공인으로 분류하고 있었음 — 첫 [JVM ↔ JS 정합성 감사](parity.ko.md)에서 발견, 같은 감사가 자바 쪽 [ssrf-guard#20](https://github.com/devslab-kr/ssrf-guard/pull/20)도 열었다 |
 | 0.7.2 | 2026-08-17 | ✅ **보안 유지보수:** 취약한 undici 7.0.0–7.28.x peer 해석을 제외하고, 검증 도구를 undici 8.10.0과 Hono 4.13.2로 갱신 |
 | 0.7.3 | 2026-11-09 | ✅ npm 발행을 Trusted Publishing(OIDC)으로 전환 |
+| 0.7.4 | 2026-12-29 | ✅ 두 DNS 검사에서 IPv6 주소 분류 강화 ([JS-020](decisions.ko.md#js-020--로컬-변환용-대역-전체를-차단한다)) |
+| 0.7.5 | 2026-12-29 | ✅ 긴 도구 입력의 URL 검사 성능 개선과 선택 의존성 `undici` 지원 범위 갱신 |
 | — | 2026-08-09 | ✅ 문서 사이트: 영어 `/`, 한국어 `/ko/` ([JS-017](decisions.ko.md#js-017--랜딩-페이지도-repo의-짝-파일-규약을-따른다)) — 릴리스 아님, 사이트는 `main`에서 배포 |
 | — | 2026-08-09 | ✅ 첫 JVM ↔ JS 정합성 감사 ([parity.ko.md](parity.ko.md)) — 양쪽 라이브러리에서 4건 수정, 1건 미해결 |
 | — | 2026-08-09 | ✅ [devslab-examples](https://github.com/devslab-kr/devslab-examples)의 `ssrf-guard-js-workers-demo` — 그 repo의 첫 Node 데모 |

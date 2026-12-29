@@ -168,6 +168,8 @@ DNS-rebinding 창이 남습니다. optional [`undici`](https://www.npmjs.com/pac
 pnpm add undici
 ```
 
+선택 의존성 `undici`의 지원 범위는 `^6.29.1 || ^7.30.1 || >=8.12.2`입니다.
+
 `undici`가 있으면 `safeFetch`는 resolve된 주소를 **socket connector 안에서도**
 검증합니다 — 검증과 연결이 하나의 DNS resolution을 공유하는, Java Apache
 HttpClient adapter와 같은 socket-level pinning입니다. 연결 전 DNS 검사는 모든
@@ -218,8 +220,7 @@ Bun에서 pinning은 무효입니다 — DNS 검사는 전부 그대로지만, p
 `pnpm add undici@^7.30.5`로 호환되는 선택적 의존성을 설치하세요.
 Deno 2.3.6에는 undici 8.10.0이 초기화할 때 사용하는
 `node:worker_threads.markAsUncloneable`이 없습니다. CI에서는 Deno 2.3.6과
-최신 2.x 모두 undici 7.30.5를 사용합니다. Deno 2.9.10과 undici 8.10.0
-조합도 로컬에서 별도로 검증했습니다.
+최신 2.x 모두 undici 7.30.5를 사용합니다.
 의존성을 불러오지 못하면 `pinDns: true`는 요청을 거부합니다. 자동 모드에서는
 연결 전 DNS 검사가 유지되지만 소켓 피닝은 적용되지 않습니다.
 

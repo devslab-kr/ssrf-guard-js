@@ -12,9 +12,8 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 
 ## Current state
 
-- **Published:** `@devslab/ssrf-guard-js` **0.7.3** (npm, 2026-11-09)
-- **Candidate:** 0.7.4 tightens IPv6 classification in both DNS checks ([JS-020](decisions.md#js-020--block-the-local-use-translation-prefix-as-a-unit)).
-- **Suite:** 289 tests across 16 files
+- **Published:** `@devslab/ssrf-guard-js` **0.7.5** (npm, 2026-12-29)
+- **Suite:** 292 tests across 16 files
 - **Runtimes:** Node 22+, Bun, Deno verified by installing the published
   package and running the surface on each; Workers for the non-DNS half
 - **Entry points:** root (`.`), `./vite`, and `./hono`
@@ -42,6 +41,8 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 | 0.7.1 | 2026-08-09 | ✅ **Security:** `::` and `fec0::/10` were classified as public — found by the first [JVM ↔ JS parity audit](parity.md), which also opened [ssrf-guard#20](https://github.com/devslab-kr/ssrf-guard/pull/20) on the Java side |
 | 0.7.2 | 2026-08-17 | ✅ **Security maintenance:** excluded vulnerable undici 7.0.0–7.28.x peer resolutions; verification now uses undici 8.10.0 and Hono 4.13.2 |
 | 0.7.3 | 2026-11-09 | ✅ Switched npm releases to Trusted Publishing (OIDC) |
+| 0.7.4 | 2026-12-29 | ✅ Updated IPv6 classification in both DNS checks ([JS-020](decisions.md#js-020--block-the-local-use-translation-prefix-as-a-unit)). |
+| 0.7.5 | 2026-12-29 | ✅ Faster URL scanning for long tool inputs and an updated optional `undici` range |
 | — | 2026-08-09 | ✅ Docs site: English at `/`, Korean at `/ko/` ([JS-017](decisions.md#js-017--the-landing-page-follows-the-repos-paired-file-convention)) — no release, the site deploys from `main` |
 | — | 2026-08-09 | ✅ First JVM ↔ JS parity audit ([parity.md](parity.md)) — four findings fixed across both libraries, one left open |
 | — | 2026-08-09 | ✅ `ssrf-guard-js-workers-demo` in [devslab-examples](https://github.com/devslab-kr/devslab-examples) — that repo's first Node demo |
