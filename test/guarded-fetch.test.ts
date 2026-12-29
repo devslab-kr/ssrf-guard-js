@@ -102,6 +102,18 @@ describe('guardedFetch', () => {
     expect(next.init.body).toBe(replay ? 'payload' : null);
   });
 
+  it('preserves HEAD across a 303 and returns the final representation metadata', async () => {
+    const final = new Response(null, { headers: { 'content-length': '42' } });
+    const fetchImpl = scriptedFetch([redirectResponse(303, '/metadata'), final]);
+    const result = await guardedFetch('https://api.example.com/start', policy, {
+      method: 'HEAD',
+      maxBytes: 0,
+      fetchImpl,
+    });
+    expect(fetchImpl.calls.map(({ init }) => init.method)).toEqual(['HEAD', 'HEAD']);
+    expect(result).toBe(final);
+  });
+
   it('cancels an invalid redirect and reports a typed error without leaking Location', async () => {
     const cancel = vi.fn();
     const response = new Response(new ReadableStream({ cancel }), {
@@ -115,6 +127,7 @@ describe('guardedFetch', () => {
       onFinalUrl,
     });
     await expect(request).rejects.toBeInstanceOf(SsrfGuardError);
+    await expect(request).rejects.not.toHaveProperty('cause');
     await expect(request).rejects.toMatchObject({
       reason: 'blocked_redirect',
       message: expect.not.stringContaining('private-value'),

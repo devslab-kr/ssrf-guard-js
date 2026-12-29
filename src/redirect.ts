@@ -8,10 +8,9 @@ import { capResponseBody } from './response-cap.js';
  * checks only). Kept free of Node imports so the guarded-fetch module
  * graph loads on Workers/browsers/Deno.
  *
- * Semantics ported from the fetch spec and the Java adapters:
- * every hop re-passes the policy before it is followed; `303` (and
- * `301`/`302` for `POST`) downgrade to `GET` without replaying the
- * body; credentials are stripped when a redirect changes origin.
+ * Every hop must pass the policy. A 303 changes methods other than GET
+ * and HEAD to GET. A 301 or 302 changes POST to GET. These changes drop
+ * the body. A change of origin strips credentials.
  */
 
 export type FetchImpl = (
