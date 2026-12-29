@@ -169,10 +169,8 @@ app.get('/attack-matrix', (c) => {
 });
 
 /**
- * Only meaningful on the real Workers runtime. The test suite runs on
- * Node, where `node:dns` exists and `safeFetch` gets as far as an actual
- * lookup — so the tests assert the response SHAPE and leave the
- * runtime-specific reason to a deployed Worker.
+ * The tests model Workers without a Node DNS implementation or connector.
+ * They verify the typed refusal without resolving the example host.
  */
 app.get('/why-no-safe-fetch', async (c) => {
   const { safeFetch } = await import('@devslab/ssrf-guard-js');

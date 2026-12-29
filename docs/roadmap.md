@@ -18,7 +18,7 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 - **Runtimes:** Node 22+, Bun, Deno verified by installing the published
   package and running the surface on each; Workers for the non-DNS half
 - **Entry points:** root (`.`), `./vite`, and `./hono`
-- **Optional peer:** `undici ^6.28.0 || >=7.29.0` (enables DNS pinning for `safeFetch`)
+- **Optional peer:** `undici ^6.29.1 || ^7.30.1 || >=8.12.2` (enables DNS pinning for `safeFetch`)
 - **Production consumers:** AskLinq (`devslab-kr/asklinq`) — URL ingestion,
   brand-color probe, LLM tool-input guard, and the API bridge executor
 - **Docs site:** <https://devslab-kr.github.io/ssrf-guard-js/> — English, with
