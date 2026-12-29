@@ -596,6 +596,13 @@ const body = await response.text(); // rejects if the body runs past the cap</co
           apex to www redirects survive). To open extra hosts, add them to the
           overrides' `exactHosts`/`suffixes`; the bypass stays inside the policy.
         </p>
+        <p>
+          It only derives a site from a public host. IP literals, `localhost`,
+          single-label names and `.internal`/`.local`-style names throw an
+          `SsrfGuardError`, and a public suffix never becomes the suffix:
+          `www.com` and `www.co.uk` fall back to exact hosts. That check is a
+          shape heuristic, not a public-suffix list.
+        </p>
         <pre><button class="copy">Copy</button><code>import { guardedFetch, sameSitePolicy } from '@devslab/ssrf-guard-js';
 
 const input = 'https://www.customer-site.example/about';
@@ -637,21 +644,27 @@ import { createHonoUrlGuard } from '@devslab/ssrf-guard-js/hono';
 const app = new Hono();
 
 app.post('/crawl', createHonoUrlGuard({ suffixes: ['example.com'] }), async (c) => {
-  const { url } = await c.req.json(); // already validated
+  const { url } = await c.req.json(); // every URL in a JSON body passed the policy
   return c.json({ ok: true });
 });</code></pre>
 
         <div class="note">
-          Bodies scanned: `application/json` (and `+json`) and
-          `application/x-www-form-urlencoded`. **`multipart/form-data` is not
-          scanned** — parsing it would buffer uploaded files inside a check that
-          runs on every request. Hono caches parsed bodies, so the middleware
-          reading the body does not consume it and your handler's `c.req.json()`
-          still resolves (verified against real Hono).
+          Bodies scanned: every body that is not actually multipart, whatever
+          its `Content-Type` says, read as JSON, as urlencoded pairs and as a
+          single string. Every value of a repeated query parameter or form field
+          is scanned. **A multipart body is not scanned** — one that carries the
+          `multipart/form-data` label and opens with its boundary line; the
+          label alone exempts nothing. Parsing it would buffer uploaded files
+          inside a check that runs on every request; set
+          `rejectUnscannableBodies` to answer it with `415`. A body over
+          `maxBodyBytes` (default 1 MiB) gets `413` unless you set
+          `oversizedBody: 'pass'`. The guard reads a clone of the request, so
+          your handler's `c.req.json()` still resolves (verified against real
+          Hono).
         </div>
 
         <h3>Express: one middleware line</h3>
-        <p>Scans URLs in the request body and query, and returns a structured `400` JSON response when it finds a blocked one.</p>
+        <p>Scans URLs in the request body and query, and returns a structured `400` JSON response when it finds a blocked one. Mount it after your body parsers: it scans what they produced, and a string or `Buffer` body is also read as JSON and as urlencoded pairs.</p>
         <pre><button class="copy">Copy</button><code>import express from 'express';
 import { createExpressUrlGuard } from '@devslab/ssrf-guard-js';
 

@@ -1,5 +1,5 @@
 import { SsrfGuardError } from './error.js';
-import { normalizeHost } from './net.js';
+import { looksLikeIpLiteral, normalizeHost } from './net.js';
 import { defaultPortForScheme, UrlPolicy, validateUrl } from './policy.js';
 import { followRedirectsGuarded, type FetchImpl } from './redirect.js';
 import { normalizeMaxBytes } from './response-cap.js';
@@ -64,11 +64,71 @@ export async function guardedFetch(
   });
 }
 
+// Names that only resolve inside a network. A "site the user submitted"
+// under one of these is an internal host by construction.
+const NON_PUBLIC_SUFFIXES = [
+  'localhost',
+  'local',
+  'internal',
+  'intranet',
+  'lan',
+  'home',
+  'corp',
+  'private',
+  'localdomain',
+  'home.arpa',
+];
+
+// Second-level labels that registries hand out registrations under
+// (`co.uk`, `com.au`, `gov.uk`), so `<label>.<cc>` is a public suffix
+// rather than somebody's site.
+const SECOND_LEVEL_REGISTRY_LABELS = new Set([
+  'com', 'net', 'org', 'gov', 'edu', 'mil', 'int', 'nom', 'gob', 'gouv', 'govt',
+  'ltd', 'plc', 'sch', 'nhs', 'info', 'biz', 'name', 'pro', 'idv', 'gen', 'web', 'firm',
+]);
+
+/**
+ * Whether a two-label host looks like a public suffix: a two-letter
+ * country TLD under a registry label or a label of at most two letters
+ * (`co`, `ac`, `or`, `ne`, `go`). No public-suffix list ships with the
+ * package (JS-007), so this is a shape test, and it errs toward "yes":
+ * a short private domain such as `db.de` is treated as a suffix and
+ * only loses its other subdomains, where the opposite mistake would
+ * allow every site under `co.uk`.
+ */
+function looksLikePublicSuffix(host: string): boolean {
+  const labels = host.split('.');
+  if (labels.length !== 2) return false;
+  const [second, tld] = labels as [string, string];
+  if (!/^[a-z]{2}$/.test(tld)) return false;
+  return second.length <= 2 || SECOND_LEVEL_REGISTRY_LABELS.has(second);
+}
+
+function isNonPublicName(host: string): boolean {
+  if (!host.includes('.')) return true;
+  return NON_PUBLIC_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
 /**
  * Policy for "fetch pages from the site the user just submitted":
  * locks the whole fetch — redirects included — to the submitted URL's
  * domain. A leading `www.` is stripped so apex ↔ www redirects
  * survive; subdomains of the registered host stay reachable.
+ *
+ * Two things it will not do, because either would turn "this site" into
+ * "this network" or "this TLD":
+ *
+ * - **Non-public hosts are refused** with an `SsrfGuardError`: IP
+ *   literals (`blocked_ip_literal`), and `localhost`, single-label names
+ *   and `.internal` / `.local` / `.lan`-style names (`blocked_host`).
+ *   Allowlist an internal host explicitly instead.
+ * - **A public suffix never becomes the suffix.** `https://www.com/`
+ *   keeps `www.com`, and where stripping `www.` would leave a
+ *   registry-style name such as `co.uk`, the policy falls back to exact
+ *   hosts — the submitted host and its apex/`www.` peer — with no
+ *   subdomains. The check is a shape heuristic, not a public-suffix list;
+ *   a multi-tenant suffix it does not recognise (`github.io`) is still
+ *   treated as one site when submitted bare.
  *
  * `overrides` merges on top, so callers can still open extra hosts
  * (`exactHosts`/`suffixes` are additive) or tighten schemes/ports:
@@ -95,7 +155,29 @@ export function sameSitePolicy(
       url: String(input),
     });
   }
-  const site = host.replace(/^www\./, '');
+  if (looksLikeIpLiteral(host)) {
+    throw new SsrfGuardError('blocked_ip_literal', `An IP address is not a site: ${host}`, {
+      host,
+      url: String(input),
+    });
+  }
+  if (isNonPublicName(host)) {
+    throw new SsrfGuardError('blocked_host', `Not a public site: ${host}`, {
+      host,
+      url: String(input),
+    });
+  }
+
+  // Strip `www.` only when a domain is left: `www.com` is itself the site.
+  const labels = host.split('.');
+  const site = labels[0] === 'www' && labels.length > 2 ? labels.slice(1).join('.') : host;
+  if (looksLikePublicSuffix(site)) {
+    const peer = site === host ? `www.${host}` : site;
+    return {
+      ...overrides,
+      exactHosts: [...(overrides.exactHosts ?? []), host, peer],
+    };
+  }
   return {
     ...overrides,
     suffixes: [...(overrides.suffixes ?? []), site],

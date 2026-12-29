@@ -201,6 +201,10 @@ re-derive the policy by hand — a `singleHostPolicy` helper is on the
 **Revisit when.** Other conventional prefixes prove to matter, or a
 consumer needs true registrable-domain scope.
 
+**Amended by** [JS-023](#js-023--samesitepolicy-derives-a-site-only-from-a-public-host):
+the strip no longer applies when it would leave a TLD or a registry-style
+suffix, and non-public hosts are refused.
+
 ---
 
 ## JS-008 — `scanEmbedded` is opt-in
@@ -649,6 +653,9 @@ verified rather than believed.
 on every request, turning a safety control into a memory cost. The gap is
 stated in the README, in the source, and pinned by a test, because an
 unstated gap in a guard is worse than a stated one — it reads as coverage.
+(The list of scanned types in this paragraph was itself such a gap, and is
+replaced by [JS-022](#js-022--the-middlewares-scan-what-the-handler-can-read-not-what-the-client-declared).
+Multipart stays excluded.)
 
 **Alternatives.** Importing Hono as a peer dependency (types would be
 exact, at the cost of a dependency and version coupling for everyone,
@@ -696,3 +703,108 @@ Advance through the input as embedded URLs are found. When trimming prose,
 count each kind of bracket at most once per candidate. This reduces repeated
 work on long inputs and preserves the existing URL rules and the
 `scanEmbedded` option.
+
+---
+
+## JS-022 — The middlewares scan what the handler can read, not what the client declared
+
+**Target version** next release after 0.7.5
+
+**Context.** The Hono middleware chose a parser from `Content-Type` and
+skipped every other type. `c.req.json()` does not check that header, so
+the same JSON sent as `text/plain` reached the handler unscanned. It also
+read `c.req.query()` and `parseBody()`, which return one value per name,
+so `?url=ok&url=evil` hid the second value.
+
+**Decision.** The declared type no longer selects a parser. It is
+consulted for two narrower things, each checked against the body. The
+multipart exclusion needs the label and a body that opens with the
+declared boundary's delimiter line, because the label alone let a JSON
+body through to `c.req.json()`. And the urlencoded reading is skipped for
+a JSON object or array declared as a single JSON type, because there it
+rejected an allowed URL whose query carries another URL; dropping it for
+every JSON body was not an option, since `parseBody()` under a form type
+reads a pair out of a JSON string. The body is read once as text, from a clone of the
+request and under a byte limit, and scanned as JSON, as urlencoded pairs,
+and as a single string. Queries use `c.req.queries()`. The Express guard
+gets the same treatment for bodies its parsers left as a string or a
+`Buffer`. The Vite plugin normalises the path and parameter names before
+matching, for the same reason: a guard that matches more strictly than
+the router behind it is bypassed by the spelling only the router accepts.
+
+**A bound, on by default.** Reading every body means buffering every
+body, so `maxBodyBytes` defaults to 1 MiB and a larger body gets `413`.
+Passing it through unscanned would be the original bug again, selected by
+size instead of by header.
+
+**Trade-off.** This is a behaviour change for existing users: a route
+behind the middleware that accepts bodies over 1 MiB now answers `413`
+until it sets `maxBodyBytes` or `oversizedBody: 'pass'`. The alternative,
+a default of "no limit", makes the guard a memory amplifier on Workers.
+Multipart stays unscanned by default because excluding it is documented
+behaviour that upload routes rely on; `rejectUnscannableBodies` is the
+opt-in for routes that never expect one.
+
+**Revisit when.** A consumer needs multipart fields scanned, which would
+be a streaming field parser and a separate option.
+
+---
+
+## JS-023 — `sameSitePolicy` derives a site only from a public host
+
+**Target version** next release after 0.7.5
+
+**Context.** The helper stripped a leading `www.` and used the rest as a
+suffix. For `https://www.com/` the rest is `com`; for
+`https://www.co.uk/` it is `co.uk`. It also accepted `http://localhost/`
+and IP literals, turning "the site the user submitted" into an allowlist
+entry for an internal host.
+
+**Decision.** Refuse IP literals, single-label names and well-known
+internal suffixes with an `SsrfGuardError`. Strip `www.` only when a
+domain remains. When the result looks like a public suffix, a two-label
+name under a two-letter TLD whose first label is a registry word or at
+most two letters, fall back to exact hosts with no subdomains.
+
+**Alternatives.** A public-suffix list (the dependency and data file
+[JS-007](#js-007--samesitepolicy-strips-a-leading-www) already declined);
+doing nothing for suffixes the heuristic cannot see.
+
+**Trade-off.** It is a shape test and it errs toward "suffix". A real
+two-letter domain under a country TLD loses its subdomains, which fails
+closed and is fixable by adding `suffixes` in the overrides. Suffixes it
+does not recognise, such as `github.io` or `pages.dev`, are still treated
+as one site when submitted bare.
+
+**Revisit when.** A consumer needs registrable-domain accuracy, which is
+the point at which the list becomes worth its cost.
+
+---
+
+## JS-024 — The scanner decides "is this a URL" the way the URL parser does
+
+**Target version** next release after 0.7.5
+
+**Context.** Candidates were strings matching `scheme://`. The parser
+that eventually receives the string is more generous: for `http`,
+`https`, `ws`, `wss` and `ftp` it accepts one slash, none, or backslashes,
+strips leading and trailing C0 controls, and deletes tabs and newlines
+anywhere. Each of those spellings skipped validation and still fetched.
+
+**Decision.** Apply the parser's own preprocessing before the candidate
+test, and treat `<special scheme>:` followed by anything as a candidate.
+What then fails to parse is blocked. In `scanEmbedded` mode, every scheme
+occurrence in a whitespace-free run is validated separately, because a
+handler that splits on a comma sees two URLs where the parser sees one.
+Text passed to `guardToolInputJson` that is not JSON is scanned as a
+string instead of being reported clean.
+
+**Trade-off.** More false positives in `scanEmbedded`, which is already
+the aggressive mode: `note:http:foo` is now a candidate. Whole-string
+values such as `http:foo` are blocked where they used to pass; they are
+URLs to `fetch`, so that is the intended result. A string with many
+overlapping schemes is refused outright rather than validated in
+quadratic time.
+
+**Parity.** Recorded in [parity.md](parity.md#audit--2026-12-30), not yet
+verified against the JVM implementation.

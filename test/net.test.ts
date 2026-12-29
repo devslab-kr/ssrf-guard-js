@@ -190,3 +190,49 @@ describe('normalizeHost', () => {
     expect(normalizeHost(input)).toBe(expected);
   });
 });
+
+describe('isPrivateOrLocalIp — reserved and special-purpose ranges', () => {
+  it.each(['240.0.0.1', '250.1.2.3', '255.255.255.254', '192.0.0.1', '192.0.0.170', '192.0.0.255'])(
+    'blocks reserved IPv4 %s',
+    (ip) => {
+      expect(isPrivateOrLocalIp(ip)).toBe(true);
+    },
+  );
+
+  it.each(['192.0.1.1', '192.1.0.1', '191.255.255.255', '223.255.255.255'])(
+    'keeps neighbouring public IPv4 %s allowed',
+    (ip) => {
+      expect(isPrivateOrLocalIp(ip)).toBe(false);
+    },
+  );
+
+  it.each([
+    '::ffff:0:10.0.0.5',
+    '::ffff:0:127.0.0.1',
+    '::ffff:0:a9fe:a9fe',
+    '0:0:0:0:ffff:0:c0a8:1',
+    '::ffff:240.0.0.1',
+    '64:ff9b::f000:1',
+    '2002:c000:0001::',
+  ])('applies the IPv4 block list to %s', (ip) => {
+    expect(isPrivateOrLocalIp(ip)).toBe(true);
+  });
+
+  it('keeps a public IPv4-translated address allowed', () => {
+    expect(isPrivateOrLocalIp('::ffff:0:8.8.8.8')).toBe(false);
+  });
+
+  it.each(['[::1]', '[fe80::1]', '[::ffff:10.0.0.5]', ' [fc00::1] ', 'fe80::1%eth0', '[fe80::1%25eth0]', '[fe80::1%eth0]'])(
+    'accepts bracketed or zone-suffixed input %s',
+    (ip) => {
+      expect(isPrivateOrLocalIp(ip)).toBe(true);
+    },
+  );
+
+  it('keeps bracketed public addresses allowed and non-addresses false', () => {
+    expect(isPrivateOrLocalIp('[2606:4700:4700::1111]')).toBe(false);
+    expect(isPrivateOrLocalIp('2606:4700:4700::1111%eth0')).toBe(false);
+    expect(isPrivateOrLocalIp('example.com')).toBe(false);
+    expect(isPrivateOrLocalIp('')).toBe(false);
+  });
+});

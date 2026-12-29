@@ -19,7 +19,10 @@ This is the JS/TS sibling of [`devslab-kr/ssrf-guard`](https://github.com/devsla
 It ports the same core security model:
 
 - URL-time validation: scheme, host allowlist, port, userinfo, IP-literal checks
-- private-network IP classification
+- private-network IP classification: loopback, RFC 1918, link-local, CGNAT,
+  benchmarking, IETF protocol assignments (`192.0.0.0/24`), reserved
+  `240.0.0.0/4`, multicast, and every IPv6 form that carries an IPv4
+  address (mapped, translated, NAT64, 6to4, Teredo)
 - LLM/tool-call JSON scanning for hidden URLs
 - guarded fetch with URL, DNS, and redirect checks
 
@@ -97,6 +100,24 @@ array, or explanation field is still blocked. The scanner collects any
 `file://` or `gopher://` are rejected by default) and protocol-relative
 `//host` strings, which are validated against the host policy.
 
+It also collects every spelling the URL parser itself accepts for
+`http`, `https`, `ws`, `wss` and `ftp`, because `fetch` accepts them
+too: `http:/host`, `http:host`, `http:\\host`, a tab or newline inside the
+scheme, leading control characters. `file:/path` and `file:\\server` are
+collected as well. A value in one of these shapes that does not parse is
+**blocked**, not skipped. Schemes with no network authority (`mailto:`,
+`urn:`, `data:`) are still ignored, and a bare `https:` is not a URL.
+Prose such as "HTTP: The Definitive Guide" is ignored too: a scheme name,
+a colon and a space, with no `@` before the first `/`, `?` or `#`,
+cannot be fetched because the parser rejects the space as a host
+character. `http: x@host` does parse, so it is validated.
+
+Text that is not JSON is scanned as the single string it is, so a tool
+that received a bare URL instead of an object is still covered. The
+object form, `guardToolInput`, also reads `URL` instances and the contents
+of `Map` and `Set`, survives cyclic references, and does not overflow the
+stack on deeply nested input.
+
 By default only strings whose whole (trimmed) value is a URL are flagged,
 wherever they sit in the tree. To also catch URLs buried mid-sentence inside
 longer strings — `"summarize http://169.254.169.254/ please"` — opt into
@@ -111,6 +132,12 @@ flagged) and deliberately aggressive: URL-shaped text inside prose or code
 snippets is validated against the policy, so non-allowlisted hosts there
 count as violations. Prose punctuation stuck to the URL tail
 (`…see https://spec.example/docs,`) is trimmed before validation.
+
+With `scanEmbedded`, every URL in a run is validated on its own, including
+one carried inside another URL's path or query:
+`https://ok.example/,http://169.254.169.254/x` is two URLs, and
+`https://ok.example/go?next=https://other.example/` requires
+`other.example` to be allowed too. A URL ends at whitespace or a quote.
 
 ## Guarded Fetch
 
@@ -175,6 +202,28 @@ truncation, catch the error and decide that yourself.
 `TypeError` before the request is made, so a bad value cannot quietly turn
 the cap off. A capped response is a new `Response` object, so
 `Response.url` is not carried over — use `onFinalUrl`.
+
+#### Which `Response` you get back
+
+The returned object always has the standard `Response` interface, but its
+class depends on the call, so do not test it with `instanceof Response`:
+
+| Call | Returned object |
+| --- | --- |
+| `guardedFetch`, or `safeFetch` without pinning, no `maxBytes` | whatever `fetchImpl` (default: global `fetch`) returned |
+| `safeFetch` with DNS pinning, no `maxBytes` | the `undici` package's `Response`, which is not the global class |
+| any call with `maxBytes` | a new global `Response` wrapping the counted stream |
+
+Status, headers and the streaming body are the same in all three.
+`Response.url` is whatever the underlying fetch set in the first two
+rows and empty in the third, and `redirected` is `false` with the
+built-in fetches, because the guard follows redirects itself one hop at
+a time. Use `onFinalUrl` for the final URL.
+
+The two classes are not unified on purpose. Re-wrapping the pinned
+response in a global `Response` would drop `Response.url`, and passing
+the pinned dispatcher to the global `fetch` instead only works when the
+runtime's bundled undici matches the installed one.
 
 ### DNS pinning (optional)
 
@@ -286,6 +335,21 @@ const input = 'https://www.customer-site.example/about';
 const res = await guardedFetch(input, sameSitePolicy(input, { allowedSchemes: ['https'] }));
 ```
 
+`sameSitePolicy` refuses to derive a site from a host that is not a public
+site, and throws `SsrfGuardError`: an IP literal (`blocked_ip_literal`),
+or `localhost`, a single-label name, or a name under `.internal`,
+`.local`, `.lan`, `.home.arpa` and similar (`blocked_host`). Allowlist
+an internal host explicitly instead.
+
+It also never widens to a public suffix. `https://www.com/` allows
+`www.com` only, and when stripping `www.` would leave a registry-style
+name (`www.co.uk`, `www.com.au`), the policy falls back to exact hosts:
+the submitted host and its apex/`www.` peer, no subdomains. This is a
+shape check, not a public-suffix list. A two-letter label under a country
+TLD is treated as a suffix, so a short domain such as `db.de` loses its
+other subdomains, and a multi-tenant suffix the check does not recognise
+(`github.io`) is still one site when submitted bare.
+
 For genuinely arbitrary URL fetching from Workers, route the request
 through a small Node-based egress service that calls `safeFetch` with
 `pinDns: true` — the Worker talks to the egress service, never to the
@@ -307,7 +371,7 @@ const res = await guardedFetch(target, singleHostPolicy(registeredApiBase));
 | | `sameSitePolicy` | `singleHostPolicy` |
 | --- | --- | --- |
 | For | a site the user submitted | an endpoint you registered |
-| Host | the domain, `www.` stripped, subdomains included | that host exactly |
+| Host | the domain, `www.` stripped, subdomains included; public sites only | that host exactly |
 | Port | policy default (`80`/`443`) | the base URL's port |
 
 The port is the part worth noticing. The default `allowedPorts` is
@@ -337,8 +401,22 @@ app.post(
 );
 ```
 
-The middleware scans `req.body` and `req.query` by default. It returns a
-structured `400` response when it finds a blocked URL.
+The middleware scans `req.body` and `req.query` by default (every value
+of a repeated parameter), and `req.params` with `{ params: true }`. It
+returns a structured `400` response when it finds a blocked URL.
+
+It scans what the body parsers ahead of it produced, which is what your
+handler reads, so the declared `Content-Type` cannot steer a body around
+it. A parsed body is walked as a tree. An unparsed one (a string from
+`express.text()`, a `Buffer` from `express.raw()`) is also read as JSON
+and as urlencoded pairs, because a handler that receives text can parse it.
+The pair reading is skipped for a JSON object or array whose
+`Content-Type` is a JSON type, as described for Hono below.
+
+**Not scanned:** a body no parser has read. Mount the guard after your
+body parsers; a multipart parser such as multer that runs after it, or a
+handler that reads the request stream itself, sees values the guard never
+did.
 
 ## Hono
 
@@ -356,26 +434,66 @@ app.post(
   '/crawl',
   createHonoUrlGuard({ suffixes: ['example.com'], allowedSchemes: ['https'] }),
   async (c) => {
-    const { url } = await c.req.json(); // already validated
+    const { url } = await c.req.json(); // every URL in a JSON body passed the policy
     return c.json({ ok: true });
   },
 );
 ```
 
 Query parameters and the request body are scanned by default; path
-parameters with `{ params: true }`. A blocked URL gets the same
-structured `ssrf_blocked` payload as the Express guard, at `400` unless
-you set `statusCode`.
+parameters with `{ params: true }`. Every value of a repeated query
+parameter or form field is scanned, not only the one `c.req.query()`
+would return. A blocked URL gets the same structured `ssrf_blocked`
+payload as the Express guard, at `400` unless you set `statusCode`.
 
-**Which bodies are scanned:** `application/json` (and `+json`) and
-`application/x-www-form-urlencoded`. **`multipart/form-data` is not** —
-parsing it here would buffer uploaded files inside a check that runs on
-every request. Route uploads past this middleware, or validate their URL
-fields in the handler.
+**Which bodies are scanned:** every body that is not actually multipart,
+whatever its `Content-Type` says, including a missing one. The declared
+type does not choose the parser, because it does not constrain your
+handler: `c.req.json()` parses a body labelled `text/plain` or
+`multipart/form-data` without complaint. The body is read once as text
+and scanned three ways: as JSON, as urlencoded pairs, and as a single
+string.
 
-Hono caches parsed bodies, so the middleware reading the body does not
-consume it — your handler's own `c.req.json()` still resolves. That is
-verified against real Hono, not assumed.
+The urlencoded reading is skipped in one case: a JSON object or array
+whose `Content-Type` is a single JSON type (`application/json`,
+`+json`). There it would split an allowed URL's own query
+(`?next=1&redirect_uri=https%3A%2F%2F…`) into a second URL. Under any
+other declared type it stays, because a form parser then reads pairs out
+of JSON text, so a JSON body with such a nested URL has to be sent as
+JSON to pass.
+
+**What is not scanned:**
+
+- A multipart body. That takes two things: a `Content-Type` naming
+  `multipart/form-data` with a boundary, **and** a body that opens with
+  that boundary's delimiter line (`--<boundary>` and a line break). The
+  label alone exempts nothing: a JSON body labelled multipart is scanned
+  and held to `maxBodyBytes` like any other. Parsing real multipart here
+  would buffer uploaded files inside a check that runs on every request.
+  Route uploads past this middleware, validate their URL fields in the
+  handler, or set `rejectUnscannableBodies: true` to answer them with
+  `415`.
+- A JSON document sent as JSON that your handler parses by hand as form
+  pairs, or a multipart body it parses by hand as anything else.
+- A body larger than `maxBodyBytes`, and only if you set
+  `oversizedBody: 'pass'`.
+- Text that is not UTF-8, and request headers.
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `maxBodyBytes` | `1048576` (1 MiB) | The most the guard will buffer to scan a body |
+| `oversizedBody` | `'reject'` | `'reject'` answers `413` without calling the handler; `'pass'` calls it with the body unscanned |
+| `rejectUnscannableBodies` | `false` | `true` answers `415` when `multipart/form-data` appears anywhere in `Content-Type` |
+
+The size bound is on by default, so a route that accepts bodies over
+1 MiB (an upload sent as `application/octet-stream`, a large JSON
+import) now gets `413` until you raise `maxBodyBytes` or set
+`oversizedBody: 'pass'` for that route. Both refusals use the payload
+`{ "error": "ssrf_unscannable_body", "reason": "body_too_large" | "unsupported_media_type" }`.
+
+The guard reads a clone of the request, so reading the body does not
+consume it — your handler's own `c.req.json()`, `parseBody()` or
+`text()` still resolves. That is verified against real Hono, not assumed.
 
 ## Vite
 
@@ -401,7 +519,11 @@ export default defineConfig({
 ```
 
 The plugin scans query params named `url`, `target`, `uri`, and `href` by
-default. Example blocked request:
+default, every value of a repeated one. Route and parameter names match
+case-insensitively, and the path is percent-decoded and normalised first,
+so `/API/crawl?URL=…` and `/api/%63rawl` are guarded with `/api/crawl`.
+It reads **query parameters only**: request bodies, headers and other
+parameter names are not scanned. Example blocked request:
 
 ```text
 /api/crawl?url=http://169.254.169.254/latest/meta-data/

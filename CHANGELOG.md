@@ -7,6 +7,147 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The tool-input scanner now recognises every spelling the URL parser
+  accepts for `http`, `https`, `ws`, `wss` and `ftp`: one slash, no
+  slashes, backslashes, tabs or newlines inside the scheme, and leading
+  control characters (`http:/host`, `http:host`, `http:\\host`). These
+  skipped validation before and were still fetched. `file:/path` is
+  collected too. A value in these shapes that does not parse is blocked.
+  The one exception is prose: a scheme name, a colon and a space with no
+  `@` before the first `/`, `?` or `#` ("HTTP: The Definitive Guide").
+  The URL parser rejects the space as a host character, so such a value
+  cannot be fetched. `http: x@host` parses (the space lands in the
+  userinfo) and is validated.
+  / 도구 입력 스캐너가 URL 파서가 `http`, `https`, `ws`, `wss`, `ftp`에
+  대해 받아 주는 모든 표기를 인식합니다: 슬래시 하나, 슬래시 없음, 백슬래시,
+  스킴 안의 탭과 줄바꿈, 앞에 붙은 제어 문자(`http:/host`, `http:host`,
+  `http:\\host`). 전에는 검증을 건너뛰고도 fetch됐습니다. `file:/path`도
+  수집합니다. 이런 모양인데 파싱되지 않는 값은 차단합니다. 예외는 산문
+  하나뿐입니다: 스킴 이름, 콜론, 공백이 이어지고 첫 `/`, `?`, `#` 앞에
+  `@`가 없는 값("HTTP: The Definitive Guide"). URL 파서가 host에 든 공백을
+  거부하므로 이런 값은 fetch할 수 없습니다. `http: x@host`는 파싱되므로
+  (공백이 userinfo로 들어감) 검증합니다.
+- `scanEmbedded` validates every URL in a run without whitespace, so
+  `https://ok.example/,http://169.254.169.254/x` no longer hides the
+  second URL behind the first.
+  / `scanEmbedded`가 공백 없이 이어진 URL을 하나씩 모두 검증합니다.
+  `https://ok.example/,http://169.254.169.254/x`에서 둘째 URL이 첫째 뒤에
+  가려지지 않습니다.
+- `guardToolInputJson` scans text that is not JSON as a single string
+  instead of reporting no violation.
+  / `guardToolInputJson`이 JSON이 아닌 텍스트를 위반 없음으로 보고하지 않고
+  문자열 하나로 검사합니다.
+- `createHonoUrlGuard` scans every body that is not actually multipart,
+  whatever its `Content-Type` says. A JSON body sent as `text/plain`,
+  `application/octet-stream`, `multipart/form-data` or with no type used
+  to reach the handler unscanned. The multipart exclusion now needs both
+  the label, with a boundary, and a body that opens with that boundary's
+  delimiter line; the label alone exempts nothing. Repeated query
+  parameters and form fields are scanned in full.
+  / `createHonoUrlGuard`가 실제로 multipart가 아닌 모든 body를
+  `Content-Type`과 상관없이 검사합니다. 전에는 `text/plain`,
+  `application/octet-stream`, `multipart/form-data`로, 또는 타입 없이 보낸
+  JSON body가 검사 없이 핸들러에 도달했습니다. multipart 제외는 이제 boundary가
+  있는 라벨과, 그 boundary의 구분선으로 시작하는 body가 둘 다 있어야
+  적용됩니다. 라벨만으로는 아무것도 면제되지 않습니다. 반복된 query
+  파라미터와 form 필드도 모든 값을 검사합니다.
+- `createExpressUrlGuard` also reads a string or `Buffer` body as JSON and
+  as urlencoded pairs.
+  / `createExpressUrlGuard`가 문자열이나 `Buffer` body를 JSON과 urlencoded
+  쌍으로도 읽습니다.
+- Both middlewares skip the urlencoded reading for one kind of body: a
+  JSON object or array whose `Content-Type` is a single JSON type. There
+  it would split an allowed URL's own query
+  (`?next=1&redirect_uri=https%3A%2F%2F…`) into a second URL and reject a
+  request that was accepted before. Under any other type the reading
+  stays, because a form parser then reads pairs out of JSON text
+  (`{"a":"x&u=http://10.0.0.5/"}` has a field `u`). So the same nested
+  URL in a JSON body sent with a non-JSON type, for example `curl -d`
+  without a `Content-Type` header, is rejected.
+  / 두 미들웨어 모두 한 가지 body에서는 urlencoded 읽기를 건너뜁니다:
+  `Content-Type`이 JSON 타입 하나인 JSON 객체나 배열. 여기서 그 읽기는
+  허용된 URL 자신의 query(`?next=1&redirect_uri=https%3A%2F%2F…`)를 둘째
+  URL로 쪼개서, 전에는 통과하던 요청을 거부하게 됩니다. 다른 타입에서는
+  읽기를 유지합니다. 그때는 form 파서가 JSON 텍스트에서 쌍을 읽어 내기
+  때문입니다(`{"a":"x&u=http://10.0.0.5/"}`에는 `u` 필드가 있습니다).
+  그래서 같은 중첩 URL이라도 JSON이 아닌 타입으로 보낸 JSON body, 예를 들어
+  `Content-Type` 헤더 없이 `curl -d`로 보낸 body는 거부됩니다.
+- `ssrfGuardVitePlugin` matches routes and parameter names
+  case-insensitively and on the percent-decoded, normalised path, and scans
+  every value of a repeated parameter. `/API/crawl?URL=…` and
+  `/api/%63rawl` used to pass.
+  / `ssrfGuardVitePlugin`이 라우트와 파라미터 이름을 대소문자 구분 없이,
+  percent 디코딩과 정규화를 거친 path로 비교하고, 반복된 파라미터의 모든 값을
+  검사합니다. 전에는 `/API/crawl?URL=…`과 `/api/%63rawl`이 통과했습니다.
+- `isPrivateOrLocalIp` and both DNS checks in `safeFetch` block
+  `240.0.0.0/4`, `192.0.0.0/24` and IPv4-translated `::ffff:0:a.b.c.d`
+  addresses. `isPrivateOrLocalIp` accepts bracketed and zone-suffixed
+  input. `safeFetch` blocks a DNS answer that is not an IP address.
+  / `isPrivateOrLocalIp`와 `safeFetch`의 두 DNS 검사가 `240.0.0.0/4`,
+  `192.0.0.0/24`, IPv4-translated `::ffff:0:a.b.c.d` 주소를 차단합니다.
+  `isPrivateOrLocalIp`는 대괄호로 감싼 입력과 zone이 붙은 입력을 받습니다.
+  `safeFetch`는 IP 주소가 아닌 DNS 응답을 차단합니다.
+- `sameSitePolicy` no longer turns `https://www.com/` into the suffix
+  `com`, or `https://www.co.uk/` into `co.uk`; those fall back to exact
+  hosts. It throws `SsrfGuardError` for IP literals, `localhost`,
+  single-label names and internal suffixes such as `.internal` and
+  `.local`.
+  / `sameSitePolicy`가 `https://www.com/`을 suffix `com`으로,
+  `https://www.co.uk/`를 `co.uk`로 만들지 않고 exact host로 물러납니다.
+  IP literal, `localhost`, 점이 없는 이름, `.internal`이나 `.local` 같은
+  내부 suffix에는 `SsrfGuardError`를 던집니다.
+
+### Changed
+
+- **Behaviour change:** `createHonoUrlGuard` buffers at most
+  `maxBodyBytes` (default 1 MiB) and answers `413` to a larger body.
+  Routes that accept larger bodies must raise `maxBodyBytes` or set
+  `oversizedBody: 'pass'`.
+  / **동작 변경:** `createHonoUrlGuard`가 body를 최대 `maxBodyBytes`(기본
+  1 MiB)까지만 버퍼링하고 더 큰 body에는 `413`으로 응답합니다. 더 큰 body를
+  받는 라우트는 `maxBodyBytes`를 올리거나 `oversizedBody: 'pass'`를
+  지정해야 합니다.
+- **Behaviour change:** `sameSitePolicy` throws for non-public hosts it
+  used to accept, and whole-string values such as `http:host` are now
+  violations.
+  / **동작 변경:** `sameSitePolicy`가 전에는 받아 주던 비공개 host에서
+  예외를 던지고, 값 전체가 `http:host` 같은 문자열은 이제 위반입니다.
+
+### Added
+
+- `createHonoUrlGuard` options `maxBodyBytes`, `oversizedBody` and
+  `rejectUnscannableBodies` (answers `415` when `multipart/form-data`
+  appears anywhere in `Content-Type`, including a comma-joined value).
+  / `createHonoUrlGuard` 옵션 `maxBodyBytes`, `oversizedBody`,
+  `rejectUnscannableBodies`(`Content-Type` 어디에든, 쉼표로 이어 붙인
+  값에도 `multipart/form-data`가 있으면 `415`로 응답).
+- `MinimalExpressRequest.headers` (optional). The Express guard reads
+  `content-type` from it to interpret an unparsed body.
+  / `MinimalExpressRequest.headers`(선택). Express 가드가 파싱되지 않은
+  body를 해석하려고 여기서 `content-type`을 읽습니다.
+- `guardToolInput` reads `URL` instances and the contents of `Map` and
+  `Set`.
+  / `guardToolInput`이 `URL` 인스턴스와 `Map`, `Set`의 내용을 읽습니다.
+
+### Fixed
+
+- `guardToolInput` no longer overflows the stack on deeply nested input or
+  loops forever on cyclic references.
+  / `guardToolInput`이 깊게 중첩된 입력에서 스택이 넘치거나 순환 참조에서
+  끝나지 않던 문제를 고쳤습니다.
+- The root, `/hono` and `/vite` entry points no longer import `node:url`
+  at load time, so they load on runtimes without Node built-ins as
+  documented. Host normalisation gives the same results.
+  / 루트, `/hono`, `/vite` 엔트리 포인트가 로드 시점에 `node:url`을
+  import하지 않습니다. 문서대로 Node 내장 모듈이 없는 런타임에서도 로드됩니다.
+  host 정규화 결과는 같습니다.
+- `safeFetch` reuses one pinned connection agent across calls instead of
+  creating one per call when the policy is passed as plain options.
+  / policy를 일반 옵션으로 넘길 때 `safeFetch`가 호출마다 pinning용 연결
+  agent를 새로 만들지 않고 하나를 재사용합니다.
+
 ## [0.7.5] - 2026-12-29
 
 ### Fixed
