@@ -14,7 +14,7 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 
 - **Published:** `@devslab/ssrf-guard-js` **0.7.3** (npm, 2026-11-09)
 - **Candidate:** 0.7.4 tightens IPv6 classification in both DNS checks ([JS-020](decisions.md#js-020--block-the-local-use-translation-prefix-as-a-unit)).
-- **Suite:** 271 tests across 16 files
+- **Suite:** 288 tests across 16 files
 - **Runtimes:** Node 22+, Bun, Deno verified by installing the published
   package and running the surface on each; Workers for the non-DNS half
 - **Entry points:** root (`.`), `./vite`, and `./hono`

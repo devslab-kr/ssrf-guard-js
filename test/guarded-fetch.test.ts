@@ -71,6 +71,69 @@ describe('guardedFetch', () => {
     expect(fetchImpl.calls).toHaveLength(1);
   });
 
+  it.each([300, 304, 305, 306, 399])('returns %i with Location as the final response', async (status) => {
+    const initial = new Response(status === 304 ? null : 'choices', {
+      status,
+      headers: { location: '/another' },
+    });
+    const fetchImpl = scriptedFetch([initial, okResponse()]);
+    const onFinalUrl = vi.fn();
+    const url = 'https://api.example.com/item';
+    const result = await guardedFetch(url, policy, { fetchImpl, onFinalUrl });
+    expect(result).toBe(initial);
+    expect(await result.text()).toBe(status === 304 ? '' : 'choices');
+    expect(fetchImpl.calls).toHaveLength(1);
+    expect(onFinalUrl).toHaveBeenCalledOnce();
+    expect(String(onFinalUrl.mock.calls[0]![0])).toBe(url);
+  });
+
+  it.each([301, 302, 303, 307, 308])('follows %i and handles POST correctly', async (status) => {
+    const fetchImpl = scriptedFetch([redirectResponse(status, '/end'), okResponse()]);
+    await guardedFetch('https://api.example.com/start', policy, {
+      method: 'POST',
+      body: 'payload',
+      fetchImpl,
+    });
+    expect(fetchImpl.calls).toHaveLength(2);
+    const next = fetchImpl.calls[1]!;
+    expect(next.url).toBe('https://api.example.com/end');
+    const replay = status === 307 || status === 308;
+    expect(next.init.method).toBe(replay ? 'POST' : 'GET');
+    expect(next.init.body).toBe(replay ? 'payload' : null);
+  });
+
+  it('cancels an invalid redirect and reports a typed error without leaking Location', async () => {
+    const cancel = vi.fn();
+    const response = new Response(new ReadableStream({ cancel }), {
+      status: 302,
+      headers: { location: 'https://[invalid/?token=private-value' },
+    });
+    const fetchImpl = scriptedFetch([response]);
+    const onFinalUrl = vi.fn();
+    const request = guardedFetch('https://api.example.com/?q=private-value', policy, {
+      fetchImpl,
+      onFinalUrl,
+    });
+    await expect(request).rejects.toBeInstanceOf(SsrfGuardError);
+    await expect(request).rejects.toMatchObject({
+      reason: 'blocked_redirect',
+      message: expect.not.stringContaining('private-value'),
+      url: null,
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fetchImpl.calls).toHaveLength(1);
+    expect(onFinalUrl).not.toHaveBeenCalled();
+  });
+
+  it('preserves a transport error without classifying it as a redirect error', async () => {
+    const failure = new TypeError('transport failure');
+    await expect(
+      guardedFetch('https://api.example.com/', policy, {
+        fetchImpl: vi.fn().mockRejectedValue(failure),
+      }),
+    ).rejects.toBe(failure);
+  });
+
   it('strips credentials when a redirect changes origin', async () => {
     const fetchImpl = scriptedFetch([
       redirectResponse(302, 'https://cdn.example.com/asset'),

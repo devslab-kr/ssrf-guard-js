@@ -110,11 +110,12 @@ const response = await safeFetch('https://api.example.com/data', {
 });
 ```
 
-`safeFetch`는 URL을 검증하고, DNS 결과가 private/local IP인지 확인하고
-(resolve된 주소 중 하나라도 private이면 fail-closed), redirect hop마다 다시
-검증합니다. Cross-origin redirect에서는 `Authorization` / `Proxy-Authorization` /
-`Cookie` 헤더를 제거하고, `303`(그리고 `POST`의 `301`/`302`)은 body 재전송 없이
-`GET`으로 다운그레이드합니다.
+`safeFetch`는 URL을 검증하고 DNS 결과에 사설·로컬 IP가 하나라도 있으면
+거부하며, 리디렉션 단계마다 다시 검증합니다. `safeFetch`와 `guardedFetch`는
+`Location` 값이 있는 301, 302, 303, 307, 308만 따라갑니다. 대상을 해석할 수
+없으면 `blocked_redirect`로 차단합니다. 출처가 바뀌면 `Authorization`,
+`Proxy-Authorization`, `Cookie` 헤더를 제거합니다. 303에서는 GET과 HEAD를
+제외한 메서드를, 301과 302에서는 POST를 GET으로 바꾸며 요청 본문을 버립니다.
 
 사설망 차단이 켜져 있으면 `safeFetch`는 로컬 변환용 `64:ff9b:1::/48` 대역
 전체를 거부합니다. 이 대역을 통해 공인 주소에 연결하는 네트워크에도 적용됩니다.
@@ -144,9 +145,9 @@ const res = await guardedFetch(url, policy, { maxBytes: 2_000_000 });
 const body = await res.text(); // 상한을 넘기면 reject
 ```
 
-두 군데에서 검사합니다. 한쪽만으로는 부족하기 때문입니다 — `Content-Length`가
-상한을 넘으면 한 바이트도 읽기 전에 거부하고, 그 헤더를 생략하거나 축소해서
-보내는 응답은 스트리밍 중 누적 카운트가 잡습니다.
+본문이 있으면 읽기 전에 `Content-Length`를 확인하고 스트림을 읽는 동안
+바이트를 누적해 검사합니다. 본문이 없는 HEAD·304 응답에서 헤더가 나타내는
+크기는 실제로 전송되는 본문이 없으므로 `maxBytes`에 반영하지 않습니다.
 
 상한 초과는 `blocked_response_size` 사유의 `SsrfGuardError`입니다 — **조용한
 잘림이 아닙니다**. 잘림이었다면 부분 문서를 "부분"이라는 신호 없이 건네주게

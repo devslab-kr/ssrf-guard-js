@@ -92,6 +92,28 @@ describe('assertResolvedIpsAllowed', () => {
 });
 
 describe('safeFetch', () => {
+  it('does not look up or fetch a Location on a 300 response', async () => {
+    const response = redirectResponse(300, 'https://cdn.example.com/next');
+    fetchMock.mockResolvedValueOnce(response).mockResolvedValue(okResponse());
+    await expect(safeFetch('https://api.example.com/', policy, { pinDns: false })).resolves.toBe(
+      response,
+    );
+    expect(lookupMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(response.body.cancel).not.toHaveBeenCalled();
+  });
+
+  it('stops before a second DNS lookup when Location cannot be parsed', async () => {
+    const response = redirectResponse(307, 'https://[invalid');
+    fetchMock.mockResolvedValueOnce(response);
+    await expect(safeFetch('https://api.example.com/', policy, { pinDns: false })).rejects.toMatchObject({
+      reason: 'blocked_redirect',
+    });
+    expect(lookupMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(response.body.cancel).toHaveBeenCalledOnce();
+  });
+
   it('checks a mixed DNS answer before fetch while URL-only checks do not resolve', async () => {
     const url = 'https://api.example.com/';
     lookupMock.mockResolvedValue([PUBLIC_IP, { address: '64:ff9b::a00:5', family: 6 }] as never);

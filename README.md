@@ -123,11 +123,13 @@ const response = await safeFetch('https://api.example.com/data', {
 });
 ```
 
-`safeFetch` validates the URL, checks DNS results for private/local IPs
-(failing closed if any resolved address is private), and revalidates every
-redirect hop. On cross-origin redirects it strips `Authorization`,
-`Proxy-Authorization`, and `Cookie` headers, and it downgrades `303` (and
-`301`/`302` `POST`) redirects to `GET` without replaying the request body.
+`safeFetch` validates the URL, rejects DNS answers containing private or
+local IPs, and revalidates every redirect hop. Both `safeFetch` and
+`guardedFetch` follow only 301, 302, 303, 307 and 308 with a nonempty
+`Location`. An unparseable target raises `blocked_redirect`. Cross-origin
+redirects strip `Authorization`, `Proxy-Authorization`, and `Cookie`.
+A 303 changes methods other than GET and HEAD to GET. A 301 or 302
+changes POST to GET. These changes drop the request body.
 
 With private-network blocking enabled, `safeFetch` rejects the entire
 local-use translation prefix `64:ff9b:1::/48`, even when a network uses it
@@ -159,9 +161,10 @@ const res = await guardedFetch(url, policy, { maxBytes: 2_000_000 });
 const body = await res.text(); // rejects if the body runs past the cap
 ```
 
-It is checked twice, because either alone is insufficient: an oversized
-`Content-Length` is rejected before a byte is read, and a streaming count
-catches bodies that omit or understate it.
+For responses with a body, the guard checks `Content-Length` before
+reading and counts bytes as the stream arrives. Bodyless responses
+such as HEAD and 304 can report the size of a representation without
+transferring it. That length does not count against `maxBytes`.
 
 Exceeding the cap raises an `SsrfGuardError` with reason
 `blocked_response_size` — **never a silent truncation**, which would hand

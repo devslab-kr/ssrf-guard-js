@@ -57,20 +57,20 @@ export async function capResponseBody(
   maxBytes: number,
   url: URL,
 ): Promise<Response> {
+  // HEAD and 304 can advertise the size of a representation without
+  // transferring a body. Only use Content-Length when there is a body to cap.
+  const body = response.body;
+  if (!body) return response;
+
   const declared = response.headers.get('content-length');
   if (declared !== null) {
     const length = Number(declared);
     if (Number.isFinite(length) && length > maxBytes) {
       // Release the connection rather than leaving the body dangling.
-      await response.body?.cancel().catch(() => {});
+      await body.cancel().catch(() => {});
       throw tooLarge(url, maxBytes, `content-length ${length}`);
     }
   }
-
-  const body = response.body;
-  // 204/304 and HEAD responses have no body to cap, and reconstructing
-  // a Response for a null-body status would throw.
-  if (!body) return response;
 
   let seen = 0;
   const capped = body.pipeThrough(

@@ -89,7 +89,16 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
 
     await response.body?.cancel();
 
-    const nextUrl = new URL(location, url);
+    let nextUrl: URL;
+    try {
+      nextUrl = new URL(location, url);
+    } catch {
+      // A parser error can contain the raw Location or the base URL's query.
+      throw new SsrfGuardError('blocked_redirect', 'Blocked redirect: invalid Location', {
+        scheme: url.protocol.slice(0, -1),
+        host: url.hostname,
+      });
+    }
     let validated: URL;
     try {
       validated = validateUrl(nextUrl, policy);
@@ -104,7 +113,7 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
       throw error;
     }
 
-    // Per the fetch spec's redirect handling: 303 always downgrades to GET;
+    // Per Fetch, 303 changes non-GET/HEAD methods to GET;
     // 301/302 downgrade POST to GET. The body must not be replayed.
     if (
       (response.status === 303 && method !== 'GET' && method !== 'HEAD') ||
@@ -133,5 +142,5 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
 }
 
 function isRedirect(status: number): boolean {
-  return status >= 300 && status < 400 && status !== 304;
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }
