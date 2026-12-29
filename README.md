@@ -129,6 +129,11 @@ redirect hop. On cross-origin redirects it strips `Authorization`,
 `Proxy-Authorization`, and `Cookie` headers, and it downgrades `303` (and
 `301`/`302` `POST`) redirects to `GET` without replaying the request body.
 
+With private-network blocking enabled, `safeFetch` rejects the entire
+local-use translation prefix `64:ff9b:1::/48`, even when a network uses it
+for public destinations. For the well-known NAT64 prefix `64:ff9b::/96`,
+the embedded IPv4 address determines the result.
+
 Both `safeFetch` and `guardedFetch` accept an `onFinalUrl` callback that
 receives the final validated URL once all redirect hops have been followed.
 Use it to attribute the fetched content to its true origin — it is more

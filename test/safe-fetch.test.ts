@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lookup } from 'node:dns/promises';
-import { assertResolvedIpsAllowed, safeFetch, SsrfGuardError, UrlPolicy } from '../src/index.js';
+import {
+  assertResolvedIpsAllowed,
+  checkUrl,
+  isUrlAllowed,
+  safeFetch,
+  SsrfGuardError,
+  UrlPolicy,
+} from '../src/index.js';
 
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn(),
@@ -85,6 +92,36 @@ describe('assertResolvedIpsAllowed', () => {
 });
 
 describe('safeFetch', () => {
+  it('checks a mixed DNS answer before fetch while URL-only checks do not resolve', async () => {
+    const url = 'https://api.example.com/';
+    lookupMock.mockResolvedValue([PUBLIC_IP, { address: '64:ff9b::a00:5', family: 6 }] as never);
+    fetchMock.mockResolvedValue(okResponse());
+
+    expect(checkUrl(url, policy).allowed).toBe(true);
+    expect(isUrlAllowed(url, policy)).toBe(true);
+    expect(lookupMock).not.toHaveBeenCalled();
+    await expect(safeFetch(url, policy, { pinDns: false })).rejects.toMatchObject({
+      reason: 'blocked_private_ip',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a redirect to an allowed host before issuing the second request', async () => {
+    lookupMock
+      .mockResolvedValueOnce([{ address: '64:ff9b::808:808', family: 6 }] as never)
+      .mockResolvedValueOnce([{ address: '64:ff9b:1::808:808', family: 6 }] as never);
+    fetchMock
+      .mockResolvedValueOnce(redirectResponse(302, 'https://cdn.example.com/file'))
+      .mockResolvedValue(okResponse());
+
+    await expect(safeFetch('https://api.example.com/', policy)).rejects.toMatchObject({
+      reason: 'blocked_private_ip',
+    });
+    expect(lookupMock).toHaveBeenCalledTimes(2);
+    expect(lookupMock).toHaveBeenNthCalledWith(2, 'cdn.example.com', expect.objectContaining({ all: true }));
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('returns the response and always fetches with manual redirects', async () => {
     const response = okResponse();
     fetchMock.mockResolvedValue(response);

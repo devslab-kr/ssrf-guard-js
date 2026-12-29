@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4]
+
+### Security
+
+- Hardened IPv6 private-network classification in `isPrivateOrLocalIp` and
+  both DNS checks in `safeFetch`. Local-use translation space is blocked
+  even when used for public destinations. URL-only checks are unchanged.
+  / `isPrivateOrLocalIp`와 `safeFetch`의 두 DNS 검사에서 IPv6 사설망 판정을
+  강화했습니다. 로컬 변환용 대역은 공개 목적지로 변환될 때도 차단합니다.
+  URL 전용 검사는 그대로입니다.
+
 ## [0.7.3] - 2026-11-09
 
 ### Changed

@@ -1,6 +1,11 @@
 import { domainToASCII } from 'node:url';
 import ipaddr from 'ipaddr.js';
 
+const NAT64_WELL_KNOWN = ipaddr.IPv6.parseCIDR('64:ff9b::/96');
+const NAT64_LOCAL_USE = ipaddr.IPv6.parseCIDR('64:ff9b:1::/48');
+const TEREDO = ipaddr.IPv6.parseCIDR('2001::/32');
+const IPV4_COMPATIBLE = ipaddr.IPv6.parseCIDR('::/96');
+
 export function normalizeHost(host: string | null | undefined): string | null {
   if (host == null) return null;
   let value = host.trim();
@@ -78,12 +83,21 @@ export function isPrivateOrLocalIp(input: string): boolean {
     return isPrivateIpv4(bytes.slice(2, 6));
   }
 
-  // `::1` loopback and `::` unspecified. Connecting to the unspecified
-  // address reaches the local host, so it belongs here for the same
-  // reason `0.0.0.0` does — the JVM sibling catches it through
-  // `isAnyLocalAddress()`, and this side used to let it through.
-  if (bytes.every((byte, index) => (index === bytes.length - 1 ? byte <= 0x01 : byte === 0x00))) {
-    return true;
+  // RFC 8215 §5 reserves local translation space without fixing an IPv4
+  // layout. Even RFC 6052's /48 layout splits the address around byte 8.
+  if (ipv6.match(NAT64_LOCAL_USE)) return true;
+
+  // Both /96 formats carry IPv4 in the final 32 bits. This also keeps
+  // :: and ::1 blocked, since both tails fall within IPv4 0.0.0.0/8.
+  if (ipv6.match(NAT64_WELL_KNOWN) || ipv6.match(IPV4_COMPATIBLE)) {
+    return isPrivateIpv4(bytes.slice(12));
+  }
+
+  if (ipv6.match(TEREDO)) {
+    // RFC 4380 §4: the server is in cleartext, the client is bitwise inverted.
+    const server = bytes.slice(4, 8);
+    const client = bytes.slice(12).map((byte) => byte ^ 0xff);
+    return isPrivateIpv4(server) || isPrivateIpv4(client);
   }
 
   if ((bytes[0]! & 0xfe) === 0xfc) return true;

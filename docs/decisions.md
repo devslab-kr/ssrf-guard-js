@@ -665,3 +665,23 @@ is what would catch that, and it only catches it for the Hono version in
 **Revisit when.** Hono changes its context shape, or a consumer needs
 multipart scanning badly enough to accept the cost — the latter being a
 separate opt-in option, not a change to the default.
+
+---
+
+## JS-020 — Block the local-use translation prefix as a unit
+
+**Target version** 0.7.4
+
+**Decision.** Apply the existing IPv4 policy to the well-known NAT64 and
+IPv4-compatible /96 tails, and to both the Teredo server and the decoded
+client. Keep the same classifier in DNS preflight and the pinned connector.
+
+**Why local-use differs.** [RFC 8215 §5](https://www.rfc-editor.org/rfc/rfc8215.html#section-5)
+allows multiple translation schemes within `64:ff9b:1::/48`. Even the /48
+layout in [RFC 6052 §2.2](https://www.rfc-editor.org/rfc/rfc6052.html#section-2.2)
+splits IPv4 around a reserved octet. Reading the last four bytes would
+require knowledge of the operator's translation prefix.
+
+**Trade-off.** Our private-network policy blocks the entire local-use /48.
+This can reject legitimate translations to public services. Revisit if a
+caller can supply a trusted mapping that covers its deployment.

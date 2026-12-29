@@ -116,6 +116,10 @@ const response = await safeFetch('https://api.example.com/data', {
 `Cookie` 헤더를 제거하고, `303`(그리고 `POST`의 `301`/`302`)은 body 재전송 없이
 `GET`으로 다운그레이드합니다.
 
+사설망 차단이 켜져 있으면 `safeFetch`는 로컬 변환용 `64:ff9b:1::/48` 대역
+전체를 거부합니다. 이 대역을 통해 공인 주소에 연결하는 네트워크에도 적용됩니다.
+표준 NAT64 대역 `64:ff9b::/96`에서는 내장된 IPv4 주소로 차단 여부를 판단합니다.
+
 `safeFetch`와 `guardedFetch` 모두 `onFinalUrl` 콜백을 받습니다 — 모든 redirect
 hop을 따라간 뒤의 최종 검증 URL로 호출됩니다. 가져온 콘텐츠의 실제 출처를
 라벨링할 때 쓰세요. 일부 fetch 구현(커스텀 `fetchImpl` 포함)은 `Response.url`을
