@@ -685,3 +685,14 @@ require knowledge of the operator's translation prefix.
 **Trade-off.** Our private-network policy blocks the entire local-use /48.
 This can reject legitimate translations to public services. Revisit if a
 caller can supply a trusted mapping that covers its deployment.
+
+---
+
+## JS-021 — Avoid rescanning long tool inputs
+
+**Target version** 0.7.5
+
+Advance through the input as embedded URLs are found. When trimming prose,
+count each kind of bracket at most once per candidate. This reduces repeated
+work on long inputs and preserves the existing URL rules and the
+`scanEmbedded` option.

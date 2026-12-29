@@ -186,6 +186,8 @@ separately, leaving a small DNS-rebinding window. Install the optional
 pnpm add undici
 ```
 
+The optional `undici` peer must satisfy `^6.29.1 || ^7.30.1 || >=8.12.2`.
+
 When `undici` is present, `safeFetch` *additionally* validates the resolved
 addresses **inside the socket connector**, so the check and the connection
 share a single DNS resolution — the same socket-level pinning the Java Apache
@@ -236,7 +238,6 @@ mode, on every runtime ([JS-016](docs/decisions.md#js-016--a-guard-may-not-depen
 `pnpm add undici@^7.30.5` in projects using pnpm. This Deno version lacks
 `node:worker_threads.markAsUncloneable`, which undici 8.10.0 uses during
 initialization. CI uses undici 7.30.5 for both Deno 2.3.6 and current 2.x.
-We also checked Deno 2.9.10 with undici 8.10.0 locally.
 If the peer cannot load, `pinDns: true` rejects the
 request. Automatic mode still checks DNS before connecting, but cannot
 pin the socket without a loadable peer.

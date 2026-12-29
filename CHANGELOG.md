@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-29
+
+### Fixed
+
+- Reduced repeated work when scanning long tool inputs for embedded URLs.
+  URL handling and the public API are unchanged.
+  / 긴 도구 입력에서 URL을 찾을 때 반복 작업을 줄였습니다.
+  기존 URL 처리 방식과 공개 API는 유지됩니다.
+
+### Dependencies
+
+- Updated the optional `undici` peer range for DNS pinning to
+  `^6.29.1 || ^7.30.1 || >=8.12.2`. On Deno 2.3.6, use `undici@^7.30.5`.
+  / DNS 피닝용 선택 의존성 `undici`의 지원 버전을 조정했습니다.
+  Deno 2.3.6에서는 `undici@^7.30.5`를 사용하세요.
+
 ## [0.7.4]
 
 ### Security
