@@ -217,8 +217,9 @@ Bun에서 pinning은 무효입니다 — DNS 검사는 전부 그대로지만, p
 **Deno 2.3.6에서 DNS 피닝 사용하기** · pnpm 프로젝트에서는
 `pnpm add undici@^7.30.5`로 호환되는 선택적 의존성을 설치하세요.
 Deno 2.3.6에는 undici 8.10.0이 초기화할 때 사용하는
-`node:worker_threads.markAsUncloneable`이 없습니다. Deno 2.3.6에서는
-undici 7.30.5를, Deno 2.9.10에서는 두 버전을 모두 검증했습니다.
+`node:worker_threads.markAsUncloneable`이 없습니다. CI에서는 Deno 2.3.6과
+최신 2.x 모두 undici 7.30.5를 사용합니다. Deno 2.9.10과 undici 8.10.0
+조합도 로컬에서 별도로 검증했습니다.
 의존성을 불러오지 못하면 `pinDns: true`는 요청을 거부합니다. 자동 모드에서는
 연결 전 DNS 검사가 유지되지만 소켓 피닝은 적용되지 않습니다.
 

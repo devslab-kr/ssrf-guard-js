@@ -24,9 +24,10 @@ function pinnedPolicy(overrides: Partial<ConstructorParameters<typeof UrlPolicy>
 
 beforeAll(async () => {
   // Use the same address order as the connector and listen only on loopback.
-  const [local] = await lookup('localhost', { all: true, verbatim: true });
-  if (!local || (local.address !== '127.0.0.1' && local.address !== '::1')) {
-    throw new Error('Expected localhost to resolve to loopback');
+  const addresses = await lookup('localhost', { all: true, verbatim: true });
+  const local = addresses[0];
+  if (!local || addresses.some(({ address }) => !['127.0.0.1', '::1'].includes(address))) {
+    throw new Error('Expected localhost to resolve only to loopback');
   }
   server = createServer((req, res) => {
     if (req.url === '/redirect') {
