@@ -8,5 +8,7 @@ export default defineConfig({
   test: {
     root: __dirname,
     include: ['test/**/*.spec.ts'],
+    // Apply the Worker environment mocks inside the installed guard as well.
+    server: { deps: { inline: ['@devslab/ssrf-guard-js'] } },
   },
 });

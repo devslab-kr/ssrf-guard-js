@@ -130,6 +130,34 @@ describe('maxBytes', () => {
     expect(res.body).toBeNull();
   });
 
+  it.each([
+    { method: 'HEAD', status: 200 },
+    { method: 'GET', status: 304 },
+  ])('ignores representation length on a bodyless $method $status', async ({ method, status }) => {
+    const response = new Response(null, { status, headers: { 'content-length': '400' } });
+    const onFinalUrl = vi.fn();
+    const result = await guardedFetch('https://api.example.com/data', policy, {
+      method,
+      maxBytes: 0,
+      fetchImpl: scriptedFetch([response]),
+      onFinalUrl,
+    });
+    expect(result).toBe(response);
+    expect(result.headers.get('content-length')).toBe('400');
+    expect(onFinalUrl).toHaveBeenCalledOnce();
+  });
+
+  it('still caps actual bodies returned by a custom fetch for HEAD', async () => {
+    const response = new Response('x', { headers: { 'content-length': '1' } });
+    await expect(
+      guardedFetch('https://api.example.com/data', policy, {
+        method: 'HEAD',
+        maxBytes: 0,
+        fetchImpl: scriptedFetch([response]),
+      }),
+    ).rejects.toMatchObject({ reason: 'blocked_response_size' });
+  });
+
   it('caps the final response, not the redirect hops it discards', async () => {
     const hop = new Response('x'.repeat(500), {
       status: 302,

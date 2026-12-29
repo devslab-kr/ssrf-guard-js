@@ -95,6 +95,58 @@ describe('isPrivateOrLocalIp', () => {
     expect(isPrivateOrLocalIp('2002:0a00:0001::')).toBe(true);
   });
 
+  it.each([
+    '64:ff9b::10.0.0.5',
+    '0064:FF9B:0000:0000:0000:0000:7F00:0001',
+    '64:ff9b::6440:0', // start of shared address space
+    '64:ff9b::647f:ffff',
+    '64:ff9b::',
+    '64:ff9b::ffff:ffff',
+    '::7f00:1',
+    '0:0:0:0:0:0:AC1F:FFFF',
+    '::192.168.0.1',
+    '::ffff:a9fe:1',
+    '2002:ac10:0::1',
+  ])('applies the IPv4 block list to %s', (ip) => {
+    expect(isPrivateOrLocalIp(ip)).toBe(true);
+  });
+
+  it.each([
+    '64:ff9b:1::',
+    '64:ff9b:1:c0a8:1:200::', // RFC 6052 /48, split 192.168.1.2 around the u octet
+    '64:ff9b:1:1234:5678:9abc:808:808', // a more-specific /96 with a public tail
+    '0064:FF9B:0001:FFFF:FFFF:FFFF:FFFF:FFFF',
+  ])('blocks the entire local-use translation prefix including %s', (ip) => {
+    expect(isPrivateOrLocalIp(ip)).toBe(true);
+  });
+
+  it.each([
+    '2001:0:808:808:8000:abcd:f5ff:fffa', // client 10.0.0.5
+    '2001:0000:0808:0808:0000:1234:80FF:FFFE', // client 127.0.0.1
+    '2001:0:c0a8:1::fefe:fefe', // private server, public client
+  ])('blocks Teredo when either endpoint is private in %s', (ip) => {
+    expect(isPrivateOrLocalIp(ip)).toBe(true);
+  });
+
+  it.each([
+    '64:ff9b::8.8.8.8',
+    '64:ff9b::643f:ffff',
+    '64:ff9b::6480:0',
+    '64:ff9b:0:0:0:1:7f00:1', // outside the well-known /96
+    '64:ff9b:0:ffff:ffff:ffff:ffff:ffff', // immediately below local-use /48
+    '64:ff9b:2::', // immediately above local-use /48
+    '2001:0:808:808:8000:1234:fefe:fefe', // public Teredo server and client
+    '2001:0:808:808:8000:1234:7ffe:fffe', // decoded client 128.1.0.1
+    '2001:1::',
+    '::808:808',
+    '::1:7f00:1', // outside compatible /96
+    '::ffff:8.8.8.8',
+    '2002:808:808::1',
+    '2606:4700:4700::7f00:1',
+  ])('keeps public endpoints and unrelated IPv6 space allowed for %s', (ip) => {
+    expect(isPrivateOrLocalIp(ip)).toBe(false);
+  });
+
   it('allows public IPv6', () => {
     expect(isPrivateOrLocalIp('2606:4700:4700::1111')).toBe(false);
   });

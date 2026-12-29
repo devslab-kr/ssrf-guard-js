@@ -8,10 +8,9 @@ import { capResponseBody } from './response-cap.js';
  * checks only). Kept free of Node imports so the guarded-fetch module
  * graph loads on Workers/browsers/Deno.
  *
- * Semantics ported from the fetch spec and the Java adapters:
- * every hop re-passes the policy before it is followed; `303` (and
- * `301`/`302` for `POST`) downgrade to `GET` without replaying the
- * body; credentials are stripped when a redirect changes origin.
+ * Every hop must pass the policy. A 303 changes methods other than GET
+ * and HEAD to GET. A 301 or 302 changes POST to GET. These changes drop
+ * the body. A change of origin strips credentials.
  */
 
 export type FetchImpl = (
@@ -89,7 +88,16 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
 
     await response.body?.cancel();
 
-    const nextUrl = new URL(location, url);
+    let nextUrl: URL;
+    try {
+      nextUrl = new URL(location, url);
+    } catch {
+      // A parser error can contain the raw Location or the base URL's query.
+      throw new SsrfGuardError('blocked_redirect', 'Blocked redirect: invalid Location', {
+        scheme: url.protocol.slice(0, -1),
+        host: url.hostname,
+      });
+    }
     let validated: URL;
     try {
       validated = validateUrl(nextUrl, policy);
@@ -104,7 +112,7 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
       throw error;
     }
 
-    // Per the fetch spec's redirect handling: 303 always downgrades to GET;
+    // Per Fetch, 303 changes non-GET/HEAD methods to GET;
     // 301/302 downgrade POST to GET. The body must not be replayed.
     if (
       (response.status === 303 && method !== 'GET' && method !== 'HEAD') ||
@@ -133,5 +141,5 @@ export async function followRedirectsGuarded(args: RedirectLoopArgs): Promise<Re
 }
 
 function isRedirect(status: number): boolean {
-  return status >= 300 && status < 400 && status !== 304;
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }

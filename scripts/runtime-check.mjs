@@ -8,11 +8,13 @@
 //
 //   node  scripts/runtime-check.mjs
 //   bun   scripts/runtime-check.mjs
-//   deno  run -A scripts/runtime-check.mjs
+//   deno  run --cached-only --no-lock --allow-env --allow-read --allow-sys \
+//         '--allow-net=127.0.0.1,localhost,[::1]' scripts/runtime-check.mjs
 //
-// Exits non-zero on the first failed expectation, so CI treats a runtime that
+// Exits non-zero on a failed expectation, so CI treats a runtime that
 // stops enforcing a check as a build failure.
 
+import { lookup } from 'node:dns/promises';
 import { createServer } from 'node:http';
 
 const dist = new URL('../dist/index.mjs', import.meta.url).href;
@@ -119,36 +121,36 @@ await expectBlocked(
 // only thing that can stop the fetch is the DNS check noticing it resolves to
 // a loopback address. A runtime that skips that check reaches the server and
 // gets an HTTP 200 instead of an error.
+const addresses = await lookup('localhost', { all: true, verbatim: true });
+if (!addresses.length || addresses.some(({ address }) => !['127.0.0.1', '::1'].includes(address))) {
+  throw new Error('Runtime checks require localhost to resolve only to loopback');
+}
+const local = addresses[0];
 const server = createServer((_req, res) => {
-  res.writeHead(200, { 'content-type': 'text/plain' });
+  res.writeHead(200, { 'content-type': 'text/plain', connection: 'close' });
   res.end('reached a private address');
 });
 
 const port = await new Promise((resolve, reject) => {
   server.on('error', reject);
-  server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+  server.listen(0, local.address, () => resolve(server.address().port));
 });
 
 try {
-  // Guard against a vacuous pass: if the listener is unreachable, every
-  // safeFetch below would "block" for the wrong reason and the check would be
-  // worthless. Prove reachability with the literal IP first.
-  const probe = await fetch(`http://127.0.0.1:${port}/`);
+  // Establish reachability independently of the DNS and peer checks.
+  const probe = await fetch(`http://${local.family === 6 ? '[::1]' : '127.0.0.1'}:${port}/`);
   if (probe.status === 200) pass('loopback listener is reachable', 'blocks below are meaningful');
   else fail('loopback listener is reachable', `probe returned HTTP ${probe.status}`);
   await probe.text();
 
-  // Equally vacuous if undici is absent: the pinned modes would fail with
-  // "undici not installed" rather than exercising the connector path at all.
-  let undiciInstalled = false;
+  // Distinguish an incompatible peer from a policy rejection.
+  let undici;
   try {
-    await import('undici');
-    undiciInstalled = true;
-  } catch {
-    /* recorded below */
+    undici = await import('undici');
+    pass('undici loads');
+  } catch (error) {
+    fail('undici loads', error.message);
   }
-  if (undiciInstalled) pass('undici is installed', 'pinned modes are genuinely exercised');
-  else fail('undici is installed', 'pinned modes below cannot exercise the connector path');
 
   const dnsPolicy = {
     exactHosts: ['localhost'],
@@ -156,11 +158,54 @@ try {
     allowedPorts: [port],
   };
 
+  // Preflight rejection alone cannot prove that the peer can open a socket.
+  // Only this positive control permits a private destination.
+  const localUrl = `http://localhost:${port}/`;
+  try {
+    const response = await safeFetch(
+      localUrl,
+      { ...dnsPolicy, blockPrivateNetworks: false },
+      { pinDns: true },
+    );
+    const body = await response.text();
+    if (response.status === 200 && body === 'reached a private address') {
+      pass('safeFetch with required pinning reaches the opted-in loopback listener');
+    } else {
+      fail('safeFetch loopback control', `unexpected response ${response.status}`);
+    }
+  } catch (error) {
+    fail('safeFetch loopback control', error.message);
+  }
+
+  // Node and Deno claim socket-level pinning. Bun only guarantees preflight.
+  if (undici && typeof Bun === 'undefined') {
+    let lookedUp = false;
+    const agent = new undici.Agent({
+      connect: {
+        lookup(host, options, callback) {
+          lookedUp = host === 'localhost';
+          if (options.all) callback(null, [local]);
+          else callback(null, local.address, local.family);
+        },
+      },
+    });
+    try {
+      const response = await undici.fetch(localUrl, { dispatcher: agent });
+      await response.text();
+      if (lookedUp && response.status === 200) pass('undici honours connect.lookup');
+      else fail('undici honours connect.lookup', `lookup=${lookedUp}, status=${response.status}`);
+    } catch (error) {
+      fail('undici honours connect.lookup', error.message);
+    } finally {
+      await agent.close();
+    }
+  }
+
   // false = check-then-fetch · unset = auto-pin when undici is present · true = require pinning
   for (const pinDns of [false, undefined, true]) {
     await expectBlocked(
       `safeFetch blocks a host resolving to loopback (pinDns=${pinDns})`,
-      () => safeFetch(`http://localhost:${port}/`, dnsPolicy, { pinDns }),
+      () => safeFetch(localUrl, dnsPolicy, { pinDns }),
       'blocked_private_ip',
     );
   }

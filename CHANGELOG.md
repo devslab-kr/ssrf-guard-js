@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.4]
+
+### Security
+
+- Hardened IPv6 private-network classification in `isPrivateOrLocalIp` and
+  both DNS checks in `safeFetch`. Local-use translation space is blocked
+  even when used for public destinations. URL-only checks are unchanged.
+  / `isPrivateOrLocalIp`와 `safeFetch`의 두 DNS 검사에서 IPv6 사설망 판정을
+  강화했습니다. 로컬 변환용 대역은 공개 목적지로 변환될 때도 차단합니다.
+  URL 전용 검사는 그대로입니다.
+
+### Fixed
+
+- Both guarded fetches follow only 301, 302, 303, 307 and 308. An
+  unparseable Location now raises `blocked_redirect` without including
+  the raw header. Bodyless HEAD and 304 responses preserve their length
+  metadata even when it exceeds `maxBytes`.
+  / 두 fetch 함수가 301, 302, 303, 307, 308만 따라가며 잘못된 Location은
+  원문 노출 없이 `blocked_redirect`로 처리합니다. 본문이 없는 HEAD·304
+  응답에서 크기 헤더가 `maxBytes`를 넘어도 응답을 그대로 반환합니다.
+- Verified DNS pinning on Deno 2.3.6 with undici 7.30.5 and clarified
+  the error when a required peer cannot load. The optional peer range
+  and the DNS checks are unchanged.
+  / Deno 2.3.6과 undici 7.30.5 조합에서 DNS 피닝을 검증하고 필수 피닝에
+  필요한 모듈을 불러올 수 없을 때의 오류 안내를 개선했습니다.
+  선택적 의존성의 허용 범위와 DNS 검사 정책은 유지했습니다.
+
 ## [0.7.3] - 2026-11-09
 
 ### Changed
