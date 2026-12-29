@@ -94,7 +94,7 @@
     "hono": "^4.13.2",
     "tsdown": "^0.22.14",
     "typescript": "^7.0.2",
-    "undici": "^8.10.0",
+    "undici": "^7.30.5",
     "vitest": "^3.2.4"
   },
   "publishConfig": {

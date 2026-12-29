@@ -287,10 +287,14 @@ describe('safeFetch', () => {
     expect(finalUrls).toEqual(['https://cdn.example.com/file']);
   });
 
-  it('throws a clear error when pinDns is required but undici is missing', async () => {
+  it('fails closed when required pinning cannot load a compatible peer', async () => {
     await expect(
       safeFetch('https://api.example.com/data', policy, { pinDns: true }),
-    ).rejects.toMatchObject({ reason: 'blocked_other' });
+    ).rejects.toMatchObject({
+      reason: 'blocked_other',
+      message: expect.stringMatching(/compatible.*undici/i),
+    });
+    expect(lookupMock).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

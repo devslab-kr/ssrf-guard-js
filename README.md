@@ -232,6 +232,14 @@ mode, on every runtime ([JS-016](docs/decisions.md#js-016--a-guard-may-not-depen
 > `pinDns` unset pins automatically whenever `undici` is installed, this
 > was the default. Upgrade to 0.6.1; no code change is needed.
 
+**DNS pinning on Deno 2.3.6.** Use a compatible optional peer such as
+`pnpm add undici@^7.30.5` in projects using pnpm. This Deno version lacks
+`node:worker_threads.markAsUncloneable`, which undici 8.10.0 uses during
+initialization. We verified Deno 2.3.6 with undici 7.30.5 and Deno 2.9.10
+with both versions. If the peer cannot load, `pinDns: true` rejects the
+request. Automatic mode still checks DNS before connecting, but cannot
+pin the socket without a loadable peer.
+
 **Deno note.** Deno 2.x applies a minimum dependency age (24h by default)
 before it will install a freshly published npm version, so `deno add`
 picks the previous release for a day. That is Deno's supply-chain policy,

@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false # one runtime regressing should not hide the others
       matrix:
-        runtime: [node, bun, deno]
+        runtime: [node, bun, deno, deno-2.3.6]
     steps:
       - uses: actions/checkout@v4
 
@@ -83,15 +83,18 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - if: matrix.runtime == 'deno'
+      - if: startsWith(matrix.runtime, 'deno')
         uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.x
+          deno-version: ${{ matrix.runtime == 'deno-2.3.6' && 'v2.3.6' || 'v2.x' }}
 
       - name: Run the runtime check
         run: |
           case "${{ matrix.runtime }}" in
             node) node scripts/runtime-check.mjs ;;
             bun)  bun scripts/runtime-check.mjs ;;
-            deno) deno run -A scripts/runtime-check.mjs ;;
+            deno|deno-2.3.6)
+              deno run --cached-only --no-lock --allow-env --allow-read --allow-sys \
+                '--allow-net=127.0.0.1,localhost,[::1]' scripts/runtime-check.mjs ;;
+            *) exit 1 ;;
           esac

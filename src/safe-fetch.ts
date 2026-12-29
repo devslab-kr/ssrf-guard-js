@@ -12,9 +12,9 @@ export interface SafeFetchOptions extends RequestInit {
    * single resolution, closing the DNS-rebinding window. Requires the optional
    * `undici` dependency.
    *
-   * - `true`: require pinning; throws if `undici` is not installed.
+   * - `true`: require pinning. Throws if a compatible `undici` cannot load.
    * - `false`: disable pinning; falls back to check-then-fetch.
-   * - unset: pin automatically when `undici` is installed.
+   * - unset: pin automatically when `undici` loads.
    *
    * Pinning is defence in depth, never the only check: the pre-connect DNS
    * validation runs in every mode. Whether pinning actually takes effect
@@ -185,7 +185,7 @@ export async function safeFetch(
   if (pinDns === true && !undici) {
     throw new SsrfGuardError(
       'blocked_other',
-      'pinDns: true requires the optional dependency "undici" to be installed',
+      'pinDns: true requires a compatible version of the optional dependency "undici"',
       { url: url.toString() },
     );
   }
