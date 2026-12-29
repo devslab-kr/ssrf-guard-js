@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { app, type Env } from '../src/index.js';
+
+// Exercise the guard's real missing-DNS path without consulting the host OS.
+vi.mock('node:dns/promises', () => ({ lookup: undefined }));
+vi.mock('undici', () => {
+  throw new Error('No Node HTTP connector in this Worker fixture');
+});
 
 /**
  * Drives the Worker through Hono's own request helper, with fetch injected,
@@ -194,14 +200,10 @@ describe('GET /why-no-safe-fetch', () => {
   it('reports that safeFetch refuses to run here', async () => {
     const res = await app.request('/why-no-safe-fetch');
     const body = await json(res);
-    // On a deployed Worker this reports the typed refusal that points at
-    // guardedFetch. These tests run on NODE, where node:dns exists and
-    // safeFetch gets as far as a real lookup — so what is asserted here is
-    // that the endpoint reports a failure in the documented shape, not the
-    // runtime-specific reason. Claiming otherwise would be a test that
-    // passes for the wrong reason.
-    expect(body.ran).toBe(false);
-    expect(typeof body.message).toBe('string');
-    expect(body.message.length).toBeGreaterThan(0);
+    expect(body).toMatchObject({
+      ran: false,
+      reason: 'blocked_other',
+      message: expect.stringContaining('guardedFetch'),
+    });
   });
 });
