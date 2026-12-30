@@ -708,7 +708,7 @@ work on long inputs and preserves the existing URL rules and the
 
 ## JS-022 — The middlewares scan what the handler can read, not what the client declared
 
-**Target version** next release after 0.7.5
+**Target version** 0.8.0
 
 **Context.** The Hono middleware chose a parser from `Content-Type` and
 skipped every other type. `c.req.json()` does not check that header, so
@@ -752,7 +752,7 @@ be a streaming field parser and a separate option.
 
 ## JS-023 — `sameSitePolicy` derives a site only from a public host
 
-**Target version** next release after 0.7.5
+**Target version** 0.8.0
 
 **Context.** The helper stripped a leading `www.` and used the rest as a
 suffix. For `https://www.com/` the rest is `com`; for
@@ -783,7 +783,7 @@ the point at which the list becomes worth its cost.
 
 ## JS-024 — The scanner decides "is this a URL" the way the URL parser does
 
-**Target version** next release after 0.7.5
+**Target version** 0.8.0
 
 **Context.** Candidates were strings matching `scheme://`. The parser
 that eventually receives the string is more generous: for `http`,

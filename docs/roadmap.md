@@ -12,8 +12,8 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 
 ## Current state
 
-- **Published:** `@devslab/ssrf-guard-js` **0.7.5** (npm, 2026-12-29)
-- **Suite:** 292 tests across 16 files
+- **Published:** `@devslab/ssrf-guard-js` **0.8.0** (npm, 2026-12-30)
+- **Suite:** 487 tests across 18 files
 - **Runtimes:** Node 22+, Bun, Deno verified by installing the published
   package and running the surface on each; Workers for the non-DNS half
 - **Entry points:** root (`.`), `./vite`, and `./hono`
@@ -43,6 +43,7 @@ Sibling library: [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-gu
 | 0.7.3 | 2026-11-09 | ✅ Switched npm releases to Trusted Publishing (OIDC) |
 | 0.7.4 | 2026-12-29 | ✅ Updated IPv6 classification in both DNS checks ([JS-020](decisions.md#js-020--block-the-local-use-translation-prefix-as-a-unit)). |
 | 0.7.5 | 2026-12-29 | ✅ Faster URL scanning for long tool inputs and an updated optional `undici` range |
+| 0.8.0 | 2026-12-30 | ✅ **Security:** scanner spellings, middleware body and route handling, private address ranges and `sameSitePolicy` suffixes ([JS-022](decisions.md)) |
 | — | 2026-08-09 | ✅ Docs site: English at `/`, Korean at `/ko/` ([JS-017](decisions.md#js-017--the-landing-page-follows-the-repos-paired-file-convention)) — no release, the site deploys from `main` |
 | — | 2026-08-09 | ✅ First JVM ↔ JS parity audit ([parity.md](parity.md)) — four findings fixed across both libraries, one left open |
 | — | 2026-08-09 | ✅ `ssrf-guard-js-workers-demo` in [devslab-examples](https://github.com/devslab-kr/devslab-examples) — that repo's first Node demo |
@@ -53,7 +54,7 @@ asked for by the same integration).
 
 ## Next
 
-**The roadmap is empty for the first time.** Every P1, P2 and P3 item is
+Every P1, P2 and P3 item is
 either shipped or a deliberate non-goal:
 
 | Item | Outcome |
@@ -66,16 +67,10 @@ either shipped or a deliberate non-goal:
 | P3 — a JS demo in `devslab-examples` | `ssrf-guard-js-workers-demo`, the first Node demo in that repo |
 | P3 — HTTP-client adapters | not planned, on purpose |
 
-**The one named piece of work left** is in [parity.md](parity.md): OkHttp
-re-checks only what its `Dns` layer sees on a redirect hop — the host
-allowlist and private IPs — so scheme, port, userinfo and IP-literal rules
-are not re-applied. The residual risk is narrower than it sounds, since
-the host allowlist and private-IP filter still hold per hop; what gets
-through is the *same allowlisted host* on another port or scheme, or with
-userinfo. Closing it needs the treatment `jdkhttp` got in JVM 3.3.0 —
-disable the client's own following and drive the loop — which changes that
-adapter's contract, so it belongs in its own release rather than stacked
-on one that already carries a breaking change.
+**The one named piece of work left** is in [parity.md](parity.md): run the
+2026-12-30 audit inputs through JS 0.8.0 and JVM 4.1.0 and compare the
+outputs. The OkHttp redirect gap this page used to describe is closed in
+JVM 4.1.0 for clients built with `SsrfGuardOkHttp.harden(...)`.
 
 Standing follow-up outside this repo: AskLinq adopted `singleHostPolicy`
 in its D-034 but not `createHonoUrlGuard`, and deliberately — every URL it

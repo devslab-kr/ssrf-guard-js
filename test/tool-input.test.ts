@@ -468,5 +468,6 @@ describe('a special scheme name followed by a space', () => {
     for (const first of [' ', '\u00a0', '\u3000', 'a']) visit(first, 3);
     // The exemption is exercised, not vacuous.
     expect(ignored).toBeGreaterThan(1000);
-  });
+    // About 80,000 inputs: 3 s on an idle machine, over the 5 s default on a busy one.
+  }, 30_000);
 });

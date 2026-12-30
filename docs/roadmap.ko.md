@@ -12,8 +12,8 @@
 
 ## 현재 상태
 
-- **배포:** `@devslab/ssrf-guard-js` **0.7.5** (npm, 2026-12-29)
-- **테스트:** 16개 파일 292개
+- **배포:** `@devslab/ssrf-guard-js` **0.8.0** (npm, 2026-12-30)
+- **테스트:** 18개 파일 487개
 - **런타임:** Node 22+·Bun·Deno를 배포된 패키지를 실제 설치해 확인, Workers는
   DNS를 뺀 절반
 - **엔트리 포인트:** 루트(`.`)·`./vite`·`./hono`
@@ -43,6 +43,7 @@
 | 0.7.3 | 2026-11-09 | ✅ npm 발행을 Trusted Publishing(OIDC)으로 전환 |
 | 0.7.4 | 2026-12-29 | ✅ 두 DNS 검사에서 IPv6 주소 분류 강화 ([JS-020](decisions.ko.md#js-020--로컬-변환용-대역-전체를-차단한다)) |
 | 0.7.5 | 2026-12-29 | ✅ 긴 도구 입력의 URL 검사 성능 개선과 선택 의존성 `undici` 지원 범위 갱신 |
+| 0.8.0 | 2026-12-30 | ✅ **보안:** 스캐너의 URL 표기, 미들웨어의 body와 라우트 처리, 사설 주소 대역, `sameSitePolicy` suffix ([JS-022](decisions.ko.md)) |
 | — | 2026-08-09 | ✅ 문서 사이트: 영어 `/`, 한국어 `/ko/` ([JS-017](decisions.ko.md#js-017--랜딩-페이지도-repo의-짝-파일-규약을-따른다)) — 릴리스 아님, 사이트는 `main`에서 배포 |
 | — | 2026-08-09 | ✅ 첫 JVM ↔ JS 정합성 감사 ([parity.ko.md](parity.ko.md)) — 양쪽 라이브러리에서 4건 수정, 1건 미해결 |
 | — | 2026-08-09 | ✅ [devslab-examples](https://github.com/devslab-kr/devslab-examples)의 `ssrf-guard-js-workers-demo` — 그 repo의 첫 Node 데모 |
@@ -52,7 +53,7 @@
 
 ## 다음
 
-**로드맵이 처음으로 비었다.** P1·P2·P3 항목이 전부 출시됐거나 의도적 비목표다:
+P1, P2, P3 항목이 전부 출시됐거나 의도적 비목표다:
 
 | 항목 | 결과 |
 | --- | --- |
@@ -64,14 +65,10 @@
 | P3 — `devslab-examples`의 JS 데모 | `ssrf-guard-js-workers-demo`, 그 repo의 첫 Node 데모 |
 | P3 — HTTP 클라이언트 어댑터 | 의도적으로 하지 않음 |
 
-**이름이 붙은 남은 작업 하나**는 [parity.ko.md](parity.ko.md)에 있다: OkHttp가
-리다이렉트 홉에서 자기 `Dns` 계층이 보는 것만 재검사한다 — 호스트 허용 목록과
-사설 IP. 그래서 스킴·포트·userinfo·IP-리터럴이 재적용되지 않는다. 잔여 위험은
-들리는 것보다 좁다. 호스트 허용 목록과 사설 IP 필터는 홉마다 여전히 작동하므로,
-빠져나가는 건 **허용된 같은 호스트**의 다른 포트·스킴이거나 userinfo가 붙은
-경우다. 닫으려면 JVM 3.3.0에서 `jdkhttp`가 받은 처리가 필요하다 — 클라이언트
-자신의 추적을 끄고 루프를 직접 돌리기 — 그건 그 어댑터의 계약을 바꾸므로, 이미
-파괴적 변경을 하나 실은 릴리스에 얹지 말고 자기 릴리스로 낸다.
+**이름이 붙은 남은 작업 하나**는 [parity.ko.md](parity.ko.md)에 있다: 2026-12-30
+감사의 입력을 JS 0.8.0과 JVM 4.1.0에 똑같이 넣고 출력을 비교하는 일이다. 이
+페이지가 설명하던 OkHttp 리다이렉트 갭은 `SsrfGuardOkHttp.harden(...)`으로 만든
+클라이언트에 한해 JVM 4.1.0에서 닫혔다.
 
 이 repo 밖의 상시 후속: AskLinq는 D-034에서 `singleHostPolicy`는 채택했지만
 `createHonoUrlGuard`는 **일부러** 안 했다 — 그 제품이 받는 모든 URL은 곧 거기에
