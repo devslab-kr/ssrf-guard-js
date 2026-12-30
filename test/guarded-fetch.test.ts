@@ -279,3 +279,60 @@ describe('sameSitePolicy', () => {
     expect(() => sameSitePolicy('not a url')).toThrowError(/Invalid URL/);
   });
 });
+
+// A leading `www.` used to be stripped unconditionally and the remainder
+// added as a suffix, so the "site" of https://www.com/ was every .com host.
+describe('sameSitePolicy never widens to a public suffix', () => {
+  it('does not strip www. down to a bare TLD', () => {
+    const policy = sameSitePolicy('https://www.com/');
+    expect(policy.suffixes ?? []).not.toContain('com');
+    const urlPolicy = new UrlPolicy(policy);
+    expect(urlPolicy.check('https://www.com/').allowed).toBe(true);
+    expect(urlPolicy.check('https://evil.com/').allowed).toBe(false);
+    expect(urlPolicy.check('https://anything.else.com/').allowed).toBe(false);
+  });
+
+  it.each([
+    ['https://www.co.uk/', 'co.uk', 'https://evil.co.uk/'],
+    ['https://www.com.au/', 'com.au', 'https://evil.com.au/'],
+    ['https://www.ac.kr/', 'ac.kr', 'https://evil.ac.kr/'],
+    ['https://co.jp/', 'co.jp', 'https://evil.co.jp/'],
+    ['https://www.gov.uk/', 'gov.uk', 'https://other.gov.uk/'],
+  ])('falls back to exact hosts for %s', (input, suffix, other) => {
+    const policy = sameSitePolicy(input);
+    expect(policy.suffixes ?? []).not.toContain(suffix);
+    const urlPolicy = new UrlPolicy(policy);
+    expect(urlPolicy.check(input).allowed).toBe(true);
+    // The apex and www. peers of the submitted host, and nothing else.
+    expect(urlPolicy.check(`https://${suffix}/`).allowed).toBe(true);
+    expect(urlPolicy.check(`https://www.${suffix}/`).allowed).toBe(true);
+    expect(urlPolicy.check(other).allowed).toBe(false);
+  });
+
+  it('keeps the whole registered domain for an ordinary site under a country TLD', () => {
+    expect(sameSitePolicy('https://www.bbc.co.uk/news')).toEqual({ suffixes: ['bbc.co.uk'] });
+    expect(sameSitePolicy('https://www.example.de/')).toEqual({ suffixes: ['example.de'] });
+    expect(sameSitePolicy('https://docs.acme.example/')).toEqual({ suffixes: ['docs.acme.example'] });
+  });
+
+  it('keeps caller-supplied exact hosts when it falls back', () => {
+    const policy = sameSitePolicy('https://www.co.uk/', { exactHosts: ['cdn.example.net'] });
+    expect(policy.exactHosts).toEqual(['cdn.example.net', 'www.co.uk', 'co.uk']);
+  });
+
+  it.each([
+    ['http://localhost:3000/', 'blocked_host'],
+    ['http://intranet/', 'blocked_host'],
+    ['https://db.internal/', 'blocked_host'],
+    ['https://printer.local/', 'blocked_host'],
+    ['https://app.localhost/', 'blocked_host'],
+    ['https://router.home.arpa/', 'blocked_host'],
+    ['http://10.0.0.5/', 'blocked_ip_literal'],
+    ['http://203.0.113.5/', 'blocked_ip_literal'],
+    ['http://[::1]/', 'blocked_ip_literal'],
+    ['http://2130706433/', 'blocked_ip_literal'],
+  ])('refuses to treat %s as a site', (input, reason) => {
+    expect(() => sameSitePolicy(input)).toThrowError(SsrfGuardError);
+    expect(() => sameSitePolicy(input)).toThrowError(expect.objectContaining({ reason }));
+  });
+});

@@ -1,5 +1,5 @@
 import { SsrfGuardError } from './error.js';
-import { isPrivateOrLocalIp, normalizeHost } from './net.js';
+import { isBlockedResolvedAddress, normalizeHost } from './net.js';
 import { UrlPolicy, validateUrl } from './policy.js';
 import { followRedirectsGuarded, type FetchImpl } from './redirect.js';
 import { normalizeMaxBytes } from './response-cap.js';
@@ -97,18 +97,30 @@ function loadUndici(): Promise<UndiciLike | null> {
   return undiciPromise;
 }
 
-const pinnedAgents = new WeakMap<UrlPolicy, object>();
+// One agent per value of the only setting the pinned connector reads. Keyed
+// by UrlPolicy instance, the documented `safeFetch(url, { exactHosts })`
+// form — a fresh policy object per call — built a new agent, with its own
+// connection pool, on every request and never closed any of them. Host,
+// scheme and port rules are enforced per hop before the connector runs,
+// so they do not need separate pools.
+const pinnedAgents = new WeakMap<UndiciLike, Map<boolean, object>>();
 
 function getPinnedAgent(undici: UndiciLike, policy: UrlPolicy): object {
-  let agent = pinnedAgents.get(policy);
+  let agents = pinnedAgents.get(undici);
+  if (!agents) {
+    agents = new Map();
+    pinnedAgents.set(undici, agents);
+  }
+  const blockPrivateNetworks = policy.options.blockPrivateNetworks;
+  let agent = agents.get(blockPrivateNetworks);
   if (!agent) {
-    agent = new undici.Agent({ connect: { lookup: createValidatingLookup(policy) } });
-    pinnedAgents.set(policy, agent);
+    agent = new undici.Agent({ connect: { lookup: createValidatingLookup(blockPrivateNetworks) } });
+    agents.set(blockPrivateNetworks, agent);
   }
   return agent;
 }
 
-function createValidatingLookup(policy: UrlPolicy): ConnectorLookup {
+function createValidatingLookup(blockPrivateNetworks: boolean): ConnectorLookup {
   return (hostname, options, callback) => {
     loadLookup()
       .then((lookup) => {
@@ -123,8 +135,8 @@ function createValidatingLookup(policy: UrlPolicy): ConnectorLookup {
       })
       .then(
         (addresses) => {
-          if (policy.options.blockPrivateNetworks) {
-            const blocked = addresses.find((address) => isPrivateOrLocalIp(address.address));
+          if (blockPrivateNetworks) {
+            const blocked = addresses.find((address) => isBlockedResolvedAddress(address.address));
             if (blocked) {
               callback(
                 new SsrfGuardError(
@@ -227,7 +239,7 @@ export async function assertResolvedIpsAllowed(url: URL, policy: UrlPolicy): Pro
 
   const lookup = await requireLookup(url);
   const addresses = await lookup(host, { all: true, verbatim: true });
-  const blocked = addresses.find((address) => isPrivateOrLocalIp(address.address));
+  const blocked = addresses.find((address) => isBlockedResolvedAddress(address.address));
   if (blocked || addresses.length === 0) {
     throw new SsrfGuardError(
       'blocked_private_ip',

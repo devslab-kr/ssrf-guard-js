@@ -588,6 +588,12 @@ const body = await response.text(); // 상한을 넘기면 reject</code></pre>
           (`www.`는 벗겨서 apex ↔ www redirect 허용). 특정 host를 더 열고 싶으면 overrides의
           `exactHosts`/`suffixes`에 추가하면 됩니다 — bypass도 policy 안에서 관리됩니다.
         </p>
+        <p>
+          공개 host에서만 사이트를 유도합니다. IP literal, `localhost`, 점이 없는 이름,
+          `.internal`이나 `.local` 같은 이름은 `SsrfGuardError`를 던지고, public suffix가
+          suffix가 되는 일은 없습니다: `www.com`과 `www.co.uk`는 exact host로 물러납니다.
+          이 판정은 모양을 보는 휴리스틱이지 public suffix 목록이 아닙니다.
+        </p>
         <pre><button class="copy">Copy</button><code>import { guardedFetch, sameSitePolicy } from '@devslab/ssrf-guard-js';
 
 const input = 'https://www.customer-site.example/about';
@@ -627,20 +633,25 @@ import { createHonoUrlGuard } from '@devslab/ssrf-guard-js/hono';
 const app = new Hono();
 
 app.post('/crawl', createHonoUrlGuard({ suffixes: ['example.com'] }), async (c) => {
-  const { url } = await c.req.json(); // 이미 검증됨
+  const { url } = await c.req.json(); // JSON body 안의 모든 URL이 policy를 통과함
   return c.json({ ok: true });
 });</code></pre>
 
         <div class="note">
-          검사하는 body는 `application/json`(및 `+json`)과
-          `application/x-www-form-urlencoded`입니다. **`multipart/form-data`는 검사하지
-          않습니다** — 매 요청마다 도는 검사 안에서 업로드 파일을 버퍼링하게 되기 때문입니다.
-          Hono가 파싱한 body를 캐시하므로 미들웨어가 읽어도 핸들러의 `c.req.json()`은 그대로
-          동작합니다(실제 Hono로 검증).
+          실제로 multipart가 아닌 모든 body를 `Content-Type`과 상관없이 검사합니다.
+          JSON으로, urlencoded 쌍으로, 문자열 하나로 읽습니다. 반복된 query 파라미터와 form
+          필드는 모든 값을 검사합니다. **multipart body는 검사하지 않습니다** —
+          `multipart/form-data` 라벨이 있고 그 boundary 줄로 시작하는 body만 해당하며,
+          라벨만으로는 아무것도 면제되지 않습니다. 매 요청마다 도는 검사 안에서 업로드 파일을
+          버퍼링하게 되기 때문입니다.
+          `rejectUnscannableBodies`를 켜면 `415`로 응답합니다. `maxBodyBytes`(기본 1 MiB)를
+          넘는 body는 `oversizedBody: 'pass'`를 지정하지 않는 한 `413`을 받습니다. 가드는
+          request의 복제본을 읽으므로 핸들러의 `c.req.json()`은 그대로 동작합니다(실제 Hono로
+          검증).
         </div>
 
         <h3>Express: middleware 한 줄 추가</h3>
-        <p>사용자가 보낸 body/query 안의 URL을 검사하고, 위험한 URL이면 `400` JSON 응답을 반환합니다.</p>
+        <p>사용자가 보낸 body/query 안의 URL을 검사하고, 위험한 URL이면 `400` JSON 응답을 반환합니다. body 파서 뒤에 두세요. 파서가 만든 값을 검사하고, 문자열이나 `Buffer` body는 JSON과 urlencoded 쌍으로도 읽습니다.</p>
         <pre><button class="copy">Copy</button><code>import express from 'express';
 import { createExpressUrlGuard } from '@devslab/ssrf-guard-js';
 

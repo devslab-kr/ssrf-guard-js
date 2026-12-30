@@ -19,7 +19,10 @@ Java/JVM용 [`devslab-kr/ssrf-guard`](https://github.com/devslab-kr/ssrf-guard)�
 핵심 보안 모델을 JS/TS로 옮깁니다.
 
 - URL 검증: scheme, host allowlist, port, userinfo, IP literal 차단
-- private/local network IP 분류
+- private/local network IP 분류: loopback, RFC 1918, link-local, CGNAT,
+  벤치마킹 대역, IETF 프로토콜 할당(`192.0.0.0/24`), 예약 대역
+  `240.0.0.0/4`, multicast, 그리고 IPv4 주소를 담는 모든 IPv6 형태
+  (mapped, translated, NAT64, 6to4, Teredo)
 - LLM tool-call JSON 안에 숨어 있는 URL 검사
 - URL, DNS, redirect를 재검증하는 guarded fetch
 
@@ -85,6 +88,22 @@ JSON 전체를 재귀적으로 검사합니다. URL이 nested object나 array �
 `file://`, `gopher://`는 기본 차단)와 protocol-relative `//host` 문자열을
 수집해 host policy로 검증합니다.
 
+URL 파서가 `http`, `https`, `ws`, `wss`, `ftp`에 대해 받아 주는 표기도
+전부 수집합니다. `fetch`도 똑같이 받아 주기 때문입니다: `http:/host`,
+`http:host`, `http:\\host`, scheme 안에 낀 탭이나 줄바꿈, 앞에 붙은 제어
+문자. `file:/path`와 `file:\\server`도 수집합니다. 이런 모양인데 파싱되지
+않는 값은 건너뛰지 않고 **차단**합니다. 네트워크 authority가 없는 scheme
+(`mailto:`, `urn:`, `data:`)은 계속 무시하고, `https:`만 있는 값은 URL로
+보지 않습니다. "HTTP: The Definitive Guide" 같은 산문도 무시합니다. scheme
+이름, 콜론, 공백이 이어지고 첫 `/`, `?`, `#` 앞에 `@`가 없는 값은 파서가
+host에 든 공백을 거부하므로 fetch할 수 없기 때문입니다. `http: x@host`는
+파싱되므로 검증합니다.
+
+JSON이 아닌 텍스트는 문자열 하나로 보고 검사하므로, object 대신 URL만 받은
+tool도 보호됩니다. object를 받는 `guardToolInput`은 `URL` 인스턴스와
+`Map`, `Set`의 내용도 읽고, 순환 참조에서 멈추지 않으며, 깊게 중첩된
+입력에서도 스택이 넘치지 않습니다.
+
 기본 동작은 문자열의 (trim된) 전체 값이 URL인 경우만 잡습니다. 긴 문장 한가운데
 묻힌 URL — `"summarize http://169.254.169.254/ please"` — 까지 잡으려면
 embedded 스캔을 opt-in 하세요:
@@ -98,6 +117,12 @@ guardToolInputJson(toolInput, policy, { scanEmbedded: true });
 텍스트도 policy로 검증하므로, allowlist 밖의 host는 그 자리에서 위반으로
 처리됩니다. URL 꼬리에 붙은 문장 부호(`…see https://spec.example/docs,`)는
 검증 전에 잘라냅니다.
+
+`scanEmbedded`를 켜면 공백 없이 이어진 URL도 하나씩 따로 검증합니다. 다른
+URL의 path나 query 안에 든 URL도 마찬가지입니다:
+`https://ok.example/,http://169.254.169.254/x`는 URL 두 개이고,
+`https://ok.example/go?next=https://other.example/`는 `other.example`도
+허용돼 있어야 통과합니다. URL은 공백이나 따옴표에서 끝납니다.
 
 ## Guarded Fetch
 
@@ -157,6 +182,27 @@ const body = await res.text(); // 상한을 넘기면 reject
 `NaN`)은 요청 전에 `TypeError`로 던집니다 — 상한이 조용히 꺼지지 않도록. 상한이
 적용된 응답은 새 `Response` 객체라 `Response.url`이 넘어오지 않습니다.
 `onFinalUrl`을 쓰세요.
+
+#### 어떤 `Response`가 돌아오나
+
+돌아오는 객체는 항상 표준 `Response` 인터페이스를 갖지만 클래스는 호출에
+따라 다릅니다. `instanceof Response`로 검사하지 마세요.
+
+| 호출 | 돌아오는 객체 |
+| --- | --- |
+| `guardedFetch`, 또는 pinning 없는 `safeFetch`, `maxBytes` 없음 | `fetchImpl`(기본값: 전역 `fetch`)이 돌려준 객체 그대로 |
+| DNS pinning이 켜진 `safeFetch`, `maxBytes` 없음 | `undici` 패키지의 `Response`. 전역 클래스와 다릅니다 |
+| `maxBytes`를 준 모든 호출 | 바이트를 세는 스트림을 감싼 새 전역 `Response` |
+
+상태 코드, 헤더, 스트리밍 본문은 세 경우 모두 같습니다. `Response.url`은
+위 두 행에서는 내부 fetch가 채운 값이고 셋째 행에서는 비어 있습니다.
+`redirected`는 내장 fetch에서 `false`입니다. 가드가 redirect를 한 hop씩
+직접 따라가기 때문입니다. 최종 URL은 `onFinalUrl`로 받으세요.
+
+두 클래스를 일부러 하나로 맞추지 않았습니다. pinning된 응답을 전역
+`Response`로 다시 감싸면 `Response.url`이 사라지고, pinning된 dispatcher를
+전역 `fetch`에 넘기는 방식은 런타임에 내장된 undici와 설치한 undici의
+버전이 맞을 때만 동작합니다.
 
 ### DNS pinning (optional)
 
@@ -265,6 +311,20 @@ const input = 'https://www.customer-site.example/about';
 const res = await guardedFetch(input, sameSitePolicy(input, { allowedSchemes: ['https'] }));
 ```
 
+`sameSitePolicy`는 공개 사이트가 아닌 host에서는 사이트를 유도하지 않고
+`SsrfGuardError`를 던집니다: IP literal(`blocked_ip_literal`), 그리고
+`localhost`, 점이 없는 이름, `.internal`, `.local`, `.lan`, `.home.arpa`
+같은 이름(`blocked_host`). 내부 host는 allowlist에 직접 넣으세요.
+
+public suffix까지 넓어지는 일도 없습니다. `https://www.com/`은 `www.com`만
+허용하고, `www.`를 벗기면 레지스트리 형태의 이름이 남는 경우(`www.co.uk`,
+`www.com.au`)에는 exact host로 물러납니다: 제출된 host와 그 apex 또는
+`www.` 짝만 허용하고 서브도메인은 허용하지 않습니다. 이 판정은 모양을 보는
+검사이지 public suffix 목록이 아닙니다. 국가 TLD 아래의 두 글자 라벨은
+suffix로 취급하므로 `db.de` 같은 짧은 도메인은 다른 서브도메인을 잃고, 검사가
+알아보지 못하는 멀티테넌트 suffix(`github.io`)는 그대로 제출하면 여전히 한
+사이트로 취급됩니다.
+
 Workers에서 진짜 임의 URL fetch가 필요하면, `pinDns: true`로 `safeFetch`를
 호출하는 작은 Node 기반 egress service를 거치세요 — Worker는 egress service와만
 통신하고, 사용자 제공 URL에는 직접 닿지 않습니다.
@@ -284,7 +344,7 @@ const res = await guardedFetch(target, singleHostPolicy(registeredApiBase));
 | | `sameSitePolicy` | `singleHostPolicy` |
 | --- | --- | --- |
 | 용도 | 사용자가 제출한 사이트 | 내가 등록한 엔드포인트 |
-| 호스트 | 도메인 전체, `www.` 제거, 서브도메인 포함 | 그 호스트 하나 |
+| 호스트 | 도메인 전체, `www.` 제거, 서브도메인 포함. 공개 사이트만 | 그 호스트 하나 |
 | 포트 | policy 기본값(`80`/`443`) | base URL의 포트 |
 
 눈여겨볼 건 포트입니다. 기본 `allowedPorts`가 `[-1, 80, 443]`이라,
@@ -314,8 +374,21 @@ app.post(
 );
 ```
 
-기본으로 `req.body`와 `req.query`를 검사합니다. 차단해야 할 URL이 있으면 구조화된
+기본으로 `req.body`와 `req.query`를 검사하고(반복된 파라미터는 모든 값),
+`req.params`는 `{ params: true }`로 켭니다. 차단해야 할 URL이 있으면 구조화된
 `400` 응답을 반환합니다.
+
+앞단의 body 파서가 만든 값을 검사합니다. 핸들러가 읽는 값과 같으므로, 선언된
+`Content-Type`으로 body를 가드 옆으로 빼돌릴 수 없습니다. 파싱된 body는
+트리로 순회합니다. 파싱되지 않은 body(`express.text()`의 문자열,
+`express.raw()`의 `Buffer`)는 JSON으로도, urlencoded 쌍으로도 읽어 봅니다.
+텍스트를 받은 핸들러는 그것을 파싱할 수 있기 때문입니다. `Content-Type`이
+JSON 타입인 JSON 객체나 배열에서는 쌍 읽기를 건너뜁니다. 아래 Hono 절의
+설명과 같습니다.
+
+**검사하지 않는 것:** 어떤 파서도 읽지 않은 body. 가드는 body 파서 뒤에
+두세요. 가드 뒤에서 도는 multipart 파서(multer 등)나 request 스트림을 직접
+읽는 핸들러는 가드가 보지 못한 값을 보게 됩니다.
 
 ## Hono
 
@@ -333,26 +406,64 @@ app.post(
   '/crawl',
   createHonoUrlGuard({ suffixes: ['example.com'], allowedSchemes: ['https'] }),
   async (c) => {
-    const { url } = await c.req.json(); // 이미 검증됨
+    const { url } = await c.req.json(); // JSON body 안의 모든 URL이 policy를 통과함
     return c.json({ ok: true });
   },
 );
 ```
 
 기본으로 query 파라미터와 request body를 검사하고, path 파라미터는
-`{ params: true }`로 켭니다. 차단 시 Express 가드와 동일한 구조화된
-`ssrf_blocked` 페이로드를 반환하며, 상태 코드는 `statusCode`로 바꾸지 않는 한
-`400`입니다.
+`{ params: true }`로 켭니다. 반복된 query 파라미터와 form 필드는
+`c.req.query()`가 돌려주는 값 하나가 아니라 모든 값을 검사합니다. 차단 시
+Express 가드와 동일한 구조화된 `ssrf_blocked` 페이로드를 반환하며, 상태
+코드는 `statusCode`로 바꾸지 않는 한 `400`입니다.
 
-**검사하는 body 타입:** `application/json`(및 `+json`), 그리고
-`application/x-www-form-urlencoded`. **`multipart/form-data`는 검사하지
-않습니다** — 매 요청마다 도는 검사 안에서 업로드 파일을 버퍼링하게 되기
-때문입니다. 파일 업로드 라우트는 이 미들웨어를 거치지 않게 하거나, 핸들러에서
-URL 필드를 검증하세요.
+**검사하는 body:** 실제로 multipart가 아닌 모든 body. `Content-Type`이
+무엇이든, 아예 없어도 검사합니다. 선언된 타입으로 파서를 고르지 않습니다.
+선언된 타입은 핸들러를 구속하지 않기 때문입니다: `c.req.json()`은
+`text/plain`이나 `multipart/form-data`라고 적힌 body도 그대로 파싱합니다.
+body를 텍스트로 한 번 읽어 세 가지로 검사합니다: JSON으로, urlencoded
+쌍으로, 그리고 문자열 하나로.
 
-Hono는 파싱한 body를 캐시하므로 미들웨어가 body를 읽어도 소비되지 않습니다 —
-핸들러의 `c.req.json()`이 그대로 동작합니다. 이건 가정이 아니라 실제 Hono로
-검증했습니다.
+urlencoded 읽기를 건너뛰는 경우가 하나 있습니다: `Content-Type`이 JSON 타입
+하나(`application/json`, `+json`)인 JSON 객체나 배열. 여기서 그 읽기는
+허용된 URL 자신의 query(`?next=1&redirect_uri=https%3A%2F%2F…`)를 둘째
+URL로 쪼갭니다. 다른 타입에서는 읽기를 유지합니다. 그때는 form 파서가 JSON
+텍스트에서 쌍을 읽어 내기 때문입니다. 그래서 이런 중첩 URL이 든 JSON body는
+JSON 타입으로 보내야 통과합니다.
+
+**검사하지 않는 것:**
+
+- multipart body. 두 가지가 다 있어야 합니다: boundary와 함께
+  `multipart/form-data`를 적은 `Content-Type`, **그리고** 그 boundary의
+  구분선(`--<boundary>`와 줄바꿈)으로 시작하는 body. 라벨만으로는 아무것도
+  면제되지 않습니다. multipart라고 적힌 JSON body는 다른 body처럼 검사하고
+  `maxBodyBytes`도 적용합니다. 진짜 multipart를 여기서 파싱하면 매 요청마다
+  도는 검사 안에서 업로드 파일을 버퍼링하게 됩니다. 파일 업로드 라우트는 이
+  미들웨어를 거치지 않게 하거나, 핸들러에서 URL 필드를 검증하거나,
+  `rejectUnscannableBodies: true`로 `415`를 돌려주세요.
+- JSON 타입으로 보낸 JSON 문서를 핸들러가 직접 form 쌍으로 파싱하는 경우,
+  그리고 multipart body를 핸들러가 직접 다른 형식으로 파싱하는 경우.
+- `maxBodyBytes`보다 큰 body. `oversizedBody: 'pass'`를 지정한 경우에만
+  해당합니다.
+- UTF-8이 아닌 텍스트, 그리고 request header.
+
+| 옵션 | 기본값 | 동작 |
+| --- | --- | --- |
+| `maxBodyBytes` | `1048576` (1 MiB) | body를 검사하려고 가드가 버퍼링하는 최대 크기 |
+| `oversizedBody` | `'reject'` | `'reject'`는 핸들러를 부르지 않고 `413`으로 응답, `'pass'`는 body를 검사하지 않은 채 핸들러 호출 |
+| `rejectUnscannableBodies` | `false` | `true`면 `Content-Type` 어디에든 `multipart/form-data`가 있을 때 `415`로 응답 |
+
+크기 상한은 기본으로 켜져 있습니다. 그래서 1 MiB를 넘는 body를 받는 라우트
+(`application/octet-stream`으로 보내는 업로드, 큰 JSON 가져오기)는
+`maxBodyBytes`를 올리거나 그 라우트에 `oversizedBody: 'pass'`를 지정하기
+전까지 `413`을 받습니다. 두 거부 모두
+`{ "error": "ssrf_unscannable_body", "reason": "body_too_large" | "unsupported_media_type" }`
+페이로드를 씁니다.
+
+가드는 request의 복제본을 읽으므로 body를 읽어도 소비되지 않습니다. 핸들러의
+`c.req.json()`, `parseBody()`, `text()`가 그대로 동작합니다. 이건 가정이
+아니라 실제 Hono로 검증했습니다.
 
 ## Vite
 
@@ -376,7 +487,11 @@ export default defineConfig({
 });
 ```
 
-기본으로 `url`, `target`, `uri`, `href` query param을 검사합니다.
+기본으로 `url`, `target`, `uri`, `href` query param을 검사하고, 반복된
+파라미터는 모든 값을 검사합니다. 라우트와 파라미터 이름은 대소문자를 구분하지
+않고, path는 percent 디코딩과 정규화를 거친 뒤 비교하므로 `/API/crawl?URL=…`과
+`/api/%63rawl`도 `/api/crawl`과 함께 보호됩니다. **query 파라미터만** 읽습니다:
+request body, header, 그 밖의 파라미터 이름은 검사하지 않습니다.
 예를 들어 아래 요청은 차단됩니다.
 
 ```text
