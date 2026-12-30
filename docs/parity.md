@@ -38,11 +38,10 @@ through both and compare outputs.
 A review of both repositories. The findings below are in the two areas
 this document exists for: scanner collection and IP classification.
 
-**Status.** The JS column is fixed on `main`, unreleased at the time of
-writing. The same changes are being made on the JVM side in parallel.
-They have **not** been run against each other yet, so nothing in this
-section is in "Verified equivalent". Do that comparison, with the inputs
-listed here, when both sides have released.
+**Status.** The JS column is fixed in 0.8.0. The JVM side made the
+matching changes in 4.1.0. They have **not** been run against each other
+yet, so nothing in this section is in "Verified equivalent". That
+comparison, with the inputs listed here, is the next step.
 
 ### Scanner collection
 
